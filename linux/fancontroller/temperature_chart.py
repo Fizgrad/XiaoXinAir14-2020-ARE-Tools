@@ -1,6 +1,5 @@
 """Native vector monitoring charts in GTK logical coordinates."""
 
-import html
 import math
 
 import gi
@@ -17,75 +16,81 @@ COLORS = ("#e76f36", "#3b82f6", "#14a38b", "#ab65d9", "#d59b17",
 
 
 class HistoryChart(Gtk.Box):
-    def __init__(self, history, title, unit, minimum, maximum, empty_text, compact=False):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4 if compact else 8)
+    """Multi-sensor history chart with a compact legend in the heading row."""
+
+    def __init__(self, history, title, unit, minimum, maximum, empty_text):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.history = history
         self.unit = unit
         self.minimum = minimum
         self.maximum = maximum
         self.empty_text = empty_text
-        self.compact = compact
-        self.height_lines = 5 if compact else 6
-        self.minimum_height = 96 if compact else 110
+        self.height_lines = 5
+        self.minimum_height = 96
         self.colors = {}
         self.draw_count = 0
         self.last_scale = 1
-        self.heading_row = Gtk.Box(spacing=12)
-        heading = Gtk.Label(label=title, xalign=0, valign=Gtk.Align.BASELINE)
-        if compact:
-            heading.set_width_chars(5)
+
+        self.heading_row = Gtk.Box(spacing=10)
+        heading = Gtk.Label(label=title, xalign=0, valign=Gtk.Align.CENTER)
+        heading.get_style_context().add_class("chart-title")
         self.heading_row.pack_start(heading, False, False, 0)
         self.pack_start(self.heading_row, False, False, 0)
 
+        self.legend = Gtk.FlowBox()
+        self.legend.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.legend.set_homogeneous(False)
+        self.legend.set_min_children_per_line(1)
+        self.legend.set_max_children_per_line(4)
+        self.legend.set_column_spacing(10)
+        self.legend.set_row_spacing(0)
+        self.legend.set_can_focus(False)
+        self.legend.set_activate_on_single_click(False)
+
+        self.legend_labels = {}
         self.canvas = Gtk.DrawingArea()
         self.canvas.connect("draw", self.draw_chart)
         self.canvas.connect("style-updated", self.font_changed)
         self.canvas.connect("notify::scale-factor", lambda *_: self.canvas.queue_draw())
         self.font_changed(self.canvas)
         self.pack_start(self.canvas, False, False, 0)
+        self.pack_start(self.legend, False, False, 0)
 
-        if compact:
-            self.legend = Gtk.Box(spacing=8, valign=Gtk.Align.BASELINE)
-        else:
-            self.legend = Gtk.FlowBox()
-            self.legend.set_selection_mode(Gtk.SelectionMode.NONE)
-            self.legend.set_homogeneous(True)
-            self.legend.set_min_children_per_line(1)
-            self.legend.set_max_children_per_line(3)
-            self.legend.set_column_spacing(12)
-            self.legend.set_row_spacing(0)
-        self.legend_labels = {}
-        if compact:
-            self.heading_row.pack_start(self.legend, False, False, 0)
-        else:
-            self.pack_start(self.legend, False, False, 0)
+    def _make_legend_chip(self, name):
+        chip = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
+        dot = Gtk.Label(valign=Gtk.Align.CENTER)
+        dot.set_markup(f'<span foreground="{self.colors[name]}">●</span>')
+        caption = Gtk.Label(label=name, xalign=0)
+        caption.get_style_context().add_class("legend-name")
+        caption.set_ellipsize(Pango.EllipsizeMode.END)
+        caption.set_max_width_chars(12)
+        caption.set_tooltip_text(name)
+        reading = Gtk.Label(xalign=1)
+        reading.get_style_context().add_class("legend-value")
+        reading.set_width_chars(8)
+        chip.pack_start(dot, False, False, 0)
+        chip.pack_start(caption, False, False, 0)
+        chip.pack_start(reading, False, False, 0)
+        return chip, reading
 
     def add(self, sensors):
         self.history.add(sensors)
         latest = self.history.latest()
         for name in list(self.legend_labels):
             if name not in latest:
-                widget = self.legend_labels.pop(name)
-                self.legend.remove(widget if self.compact else widget.get_parent())
+                chip, _ = self.legend_labels.pop(name)
+                parent = chip.get_parent()
+                self.legend.remove(parent if parent is not None else chip)
         for name, value in latest.items():
             if name not in self.colors:
                 self.colors[name] = COLORS[len(self.colors) % len(COLORS)]
             if name not in self.legend_labels:
-                widget = Gtk.Label(xalign=0, valign=Gtk.Align.BASELINE)
-                if self.compact:
-                    widget.set_width_chars(10)
-                else:
-                    widget.set_ellipsize(Pango.EllipsizeMode.END)
-                    widget.set_max_width_chars(26)
-                widget.set_tooltip_text(name)
-                self.legend.add(widget)
-                self.legend_labels[name] = widget
-            reading = "—" if value is None else f"{value:.1f} {self.unit}"
-            if self.compact:
-                reading = f'<span font_family="monospace" font_features="tnum" style="normal">{reading}</span>'
-            self.legend_labels[name].set_markup(
-                f'<span foreground="{self.colors[name]}">●</span> '
-                + ("" if self.compact else html.escape(name) + "  ") + reading)
+                chip, reading = self._make_legend_chip(name)
+                chip.show_all()
+                self.legend.add(chip)
+                self.legend_labels[name] = (chip, reading)
+            reading = self.legend_labels[name][1]
+            reading.set_text("暂无数据" if value is None else f"{value:.1f} {self.unit}")
         self.legend.show_all()
         self.canvas.queue_draw()
 
@@ -96,7 +101,7 @@ class HistoryChart(Gtk.Box):
 
     def draw_chart(self, widget, context):
         width, height = widget.get_allocated_width(), widget.get_allocated_height()
-        if width < 120 or height < 80:
+        if width < 120 or height < 70:
             return False
         now = sample_time()
         series = self.history.series(now)
@@ -105,21 +110,19 @@ class HistoryChart(Gtk.Box):
         maximum = math.ceil(max([self.maximum] + [p[1] for p in points]) / 20) * 20
         label_width, line_height = self.canvas.create_pango_layout("100").get_pixel_size()
         end_width, _ = self.canvas.create_pango_layout("现在").get_pixel_size()
-        left, right = label_width + 12, width - max(16, end_width / 2 + 4)
-        top, bottom = line_height + 4, height - line_height - 8
+        left, right = label_width + 10, width - max(16, end_width / 2 + 4)
+        top, bottom = line_height + 2, height - line_height - 8
         foreground = widget.get_style_context().get_color(Gtk.StateFlags.NORMAL)
 
-        def text(caption, px, py, anchor=0):
+        def text(caption, px, py, anchor=0, alpha=0.72):
             layout = widget.create_pango_layout(caption)
             attrs = Pango.AttrList()
             attrs.insert(Pango.attr_scale_new(0.85))
             layout.set_attributes(attrs)
             text_width, _ = layout.get_pixel_size()
-            context.set_source_rgba(foreground.red, foreground.green, foreground.blue, foreground.alpha)
+            context.set_source_rgba(foreground.red, foreground.green, foreground.blue, alpha)
             context.move_to(px - anchor * text_width, py)
             PangoCairo.show_layout(context, layout)
-
-        text(self.unit, 4, 0)
 
         def x(timestamp):
             return left + (timestamp - now + 300) / 300 * (right - left)
@@ -127,19 +130,19 @@ class HistoryChart(Gtk.Box):
         def y(value):
             return bottom - (value - minimum) / (maximum - minimum) * (bottom - top)
 
-        desired_divisions = int((maximum - minimum) / 20)
+        desired_divisions = max(1, int((maximum - minimum) / 20))
         divisions = desired_divisions if bottom - top >= desired_divisions * line_height * 1.1 else 2
         if bottom - top < 2 * line_height * 1.1:
             divisions = 1
         for i in range(divisions + 1):
             value = minimum + (maximum - minimum) * i / divisions
             position = y(value)
-            context.set_source_rgba(foreground.red, foreground.green, foreground.blue, 0.13)
+            context.set_source_rgba(foreground.red, foreground.green, foreground.blue, 0.10)
             context.set_line_width(1)
             context.move_to(left, position)
             context.line_to(right, position)
             context.stroke()
-            text(f"{value:g}", left - 7, position - line_height * 0.425, 1)
+            text(f"{value:g}", left - 7, position - line_height * 0.425, 1, 0.62)
         tick_width, _ = self.canvas.create_pango_layout("−5m").get_pixel_size()
         tick_seconds = (300, 240, 180, 120, 60, 0) if right - left >= 6 * (tick_width + 14) else (300, 180, 0)
         if right - left < 3 * (tick_width + 14):
@@ -147,9 +150,9 @@ class HistoryChart(Gtk.Box):
         for seconds in tick_seconds:
             position = left + (300 - seconds) / 300 * (right - left)
             caption = f"−{seconds // 60}m" if seconds else "现在"
-            text(caption, position, bottom + 6, 0.5)
+            text(caption, position, bottom + 6, 0.5, 0.62)
         context.save()
-        context.rectangle(left - 3, top - 3, right - left + 6, bottom - top + 6)
+        context.rectangle(left, top - 2, right - left, bottom - top + 4)
         context.clip()
         for name, segments in series.items():
             color = self.colors.get(name, COLORS[0])
@@ -159,16 +162,17 @@ class HistoryChart(Gtk.Box):
             for segment in segments:
                 if not segment:
                     continue
+                context.new_path()
                 context.move_to(x(segment[0][0]), y(segment[0][1]))
                 for timestamp, value in segment[1:]:
                     context.line_to(x(timestamp), y(value))
                 context.stroke()
-                t, value = segment[-1]
-                context.arc(x(t), y(value), 2.5, 0, 2 * math.pi)
+                timestamp, value = segment[-1]
+                context.arc(x(timestamp), y(value), 2.5, 0, 2 * math.pi)
                 context.fill()
         context.restore()
         if not points:
-            text(self.empty_text, (left + right) / 2, (top + bottom - line_height) / 2, 0.5)
+            text(self.empty_text, (left + right) / 2, (top + bottom - line_height) / 2, 0.5, 0.62)
         self.draw_count += 1
         self.last_scale = widget.get_scale_factor()
         return False
@@ -176,12 +180,124 @@ class HistoryChart(Gtk.Box):
 
 class TemperatureChart(HistoryChart):
     def __init__(self):
-        super().__init__(TemperatureHistory(), "温度 · 最近 5 分钟", "°C", 20, 100, "暂无温度数据")
+        super().__init__(TemperatureHistory(), "温度 (°C)", "°C", 20, 100, "暂无温度数据")
 
 
-class ResourceChart(HistoryChart):
+class ResourceChart(Gtk.Box):
+    """Compact metric tile with a large reading, subtitle and 5-minute sparkline."""
+
     def __init__(self, name, color):
-        super().__init__(PercentageHistory(), name, "%", 0, 100, "暂无数据", compact=True)
-        self.colors[name] = color
-        self.set_size_request(210, -1)
-        self.set_valign(Gtk.Align.START)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.name = name
+        self.color = color
+        self.history = PercentageHistory()
+        self.draw_count = 0
+        self.last_scale = 1
+        self.get_style_context().add_class("tile")
+        self.set_border_width(8)
+
+        self.heading_row = Gtk.Box(spacing=6)
+        dot = Gtk.Label(valign=Gtk.Align.CENTER)
+        dot.set_markup(f'<span foreground="{color}">●</span>')
+        title = Gtk.Label(label=name, xalign=0)
+        title.get_style_context().add_class("metric-title")
+        self.value_label = Gtk.Label(label="—", xalign=1)
+        self.value_label.get_style_context().add_class("metric-value")
+        self.value_label.set_margin_end(5)
+        self.value_label.set_margin_top(2)
+        self.heading_row.pack_start(dot, False, False, 0)
+        self.heading_row.pack_start(title, True, True, 0)
+        self.heading_row.pack_end(self.value_label, False, False, 0)
+        self.pack_start(self.heading_row, False, False, 0)
+
+        self.sub_label = Gtk.Label(label="暂无数据", xalign=0)
+        self.sub_label.get_style_context().add_class("metric-sub")
+        self.sub_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.pack_start(self.sub_label, False, False, 0)
+
+        self.canvas = Gtk.DrawingArea()
+        self.canvas.set_size_request(-1, 34)
+        self.canvas.connect("draw", self.draw_chart)
+        self.canvas.connect("notify::scale-factor", lambda *_: self.canvas.queue_draw())
+        self.pack_start(self.canvas, False, False, 0)
+
+    def set_subtitle(self, text):
+        self.sub_label.set_text(text)
+        self.sub_label.set_tooltip_text(text)
+
+    def add(self, sensors):
+        self.history.add(sensors)
+        value = self.history.latest().get(self.name)
+        self.value_label.set_text("—" if value is None else f"{value:.1f}%")
+        self.value_label.set_tooltip_text("暂无数据" if value is None else None)
+        self.canvas.queue_draw()
+
+    def draw_chart(self, widget, context):
+        width, height = widget.get_allocated_width(), widget.get_allocated_height()
+        if width < 30 or height < 16:
+            return False
+        now = sample_time()
+        series = self.history.series(now)
+        foreground = widget.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        left, right = 2.0, width - 2.0
+        top, bottom = 4.0, height - 4.0
+
+        context.set_line_width(1)
+        context.set_source_rgba(foreground.red, foreground.green, foreground.blue, 0.08)
+        for level in (0, 50, 100):
+            position = bottom - level / 100 * (bottom - top)
+            context.move_to(left, position)
+            context.line_to(right, position)
+            context.stroke()
+
+        def x(timestamp):
+            return left + (timestamp - now + self.history.window_seconds) / self.history.window_seconds * (right - left)
+
+        def y(value):
+            return bottom - max(0.0, min(100.0, value)) / 100 * (bottom - top)
+
+        rgb = tuple(int(self.color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        points = [point for segments in series.values() for segment in segments for point in segment]
+        if points:
+            context.save()
+            context.rectangle(left, top - 2, right - left, bottom - top + 4)
+            context.clip()
+            for segments in series.values():
+                for segment in segments:
+                    if not segment:
+                        continue
+                    if len(segment) > 1:
+                        context.new_path()
+                        context.move_to(x(segment[0][0]), y(segment[0][1]))
+                        for timestamp, value in segment[1:]:
+                            context.line_to(x(timestamp), y(value))
+                        context.line_to(x(segment[-1][0]), y(0))
+                        context.line_to(x(segment[0][0]), y(0))
+                        context.close_path()
+                        context.set_source_rgba(*rgb, 0.12)
+                        context.fill()
+                    context.new_path()
+                    context.move_to(x(segment[0][0]), y(segment[0][1]))
+                    for timestamp, value in segment[1:]:
+                        context.line_to(x(timestamp), y(value))
+                    context.set_source_rgb(*rgb)
+                    context.set_line_width(1.8)
+                    context.set_line_join(1)
+                    context.stroke()
+            timestamp, value = max(points, key=lambda point: point[0])
+            context.arc(x(timestamp), y(value), 2.6, 0, 2 * math.pi)
+            context.set_source_rgb(*rgb)
+            context.fill()
+            context.restore()
+        else:
+            layout = widget.create_pango_layout("暂无数据")
+            attrs = Pango.AttrList()
+            attrs.insert(Pango.attr_scale_new(0.8))
+            layout.set_attributes(attrs)
+            layout_width, layout_height = layout.get_pixel_size()
+            context.set_source_rgba(foreground.red, foreground.green, foreground.blue, 0.42)
+            context.move_to((width - layout_width) / 2, (height - layout_height) / 2)
+            PangoCairo.show_layout(context, layout)
+        self.draw_count += 1
+        self.last_scale = widget.get_scale_factor()
+        return False
