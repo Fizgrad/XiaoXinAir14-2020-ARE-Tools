@@ -16,6 +16,7 @@ import time
 
 from .backend import Backend
 from .cli import CONTROL_NAMES, HELPER
+from .i18n import tr
 
 
 AUTH_TIMEOUT = 120.0
@@ -56,9 +57,9 @@ class ControlSession:
     def _check_process(self, process):
         with self._state_lock:
             if self._closed.is_set():
-                raise RuntimeError("设备控制会话已关闭")
+                raise RuntimeError(tr("设备控制会话已关闭", "Device control session is closed"))
             if process is not self._process:
-                raise RuntimeError("设备控制会话已结束")
+                raise RuntimeError(tr("设备控制会话已结束", "Device control session has ended"))
 
     @staticmethod
     def _release_process(process):
@@ -122,15 +123,19 @@ class ControlSession:
                     try:
                         message = json.loads(line.decode("utf-8"), object_pairs_hook=_unique_object)
                     except (ValueError, UnicodeError) as exc:
-                        raise RuntimeError("设备设置助手返回无效响应") from exc
+                        raise RuntimeError(tr("设备设置助手返回无效响应",
+                                              "Device settings helper returned an invalid response")) from exc
                     if not isinstance(message, dict):
-                        raise RuntimeError("设备设置助手返回无效响应")
+                        raise RuntimeError(tr("设备设置助手返回无效响应",
+                                              "Device settings helper returned an invalid response"))
                     return message
                 if len(self._buffer) >= MAX_MESSAGE:
-                    raise RuntimeError("设备设置助手响应过长")
+                    raise RuntimeError(tr("设备设置助手响应过长",
+                                          "Device settings helper response is too long"))
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise TimeoutError("等待设备设置助手超时，操作未确认")
+                    raise TimeoutError(tr("等待设备设置助手超时，操作未确认",
+                                          "Timed out waiting for device settings helper; operation not confirmed"))
                 if not selector.select(min(remaining, 0.05)):
                     continue
                 self._check_process(process)
@@ -139,12 +144,15 @@ class ControlSession:
                 except BlockingIOError:
                     continue
                 if not data:
-                    raise RuntimeError("管理员授权未完成或设备设置助手已退出")
+                    raise RuntimeError(tr(
+                        "管理员授权未完成或设备设置助手已退出",
+                        "Administrator authorization was not completed or the device settings helper exited"))
                 self._buffer.extend(data)
 
     def _start(self):
         if not Path(HELPER).is_file() or not Path("/usr/bin/pkexec").is_file():
-            raise RuntimeError("请先安装完整的 .deb 软件包及 pkexec")
+            raise RuntimeError(tr("请先安装完整的 .deb 软件包及 pkexec",
+                                  "Install the complete .deb package and pkexec first"))
         process = subprocess.Popen(
             ["/usr/bin/pkexec", "--disable-internal-agent", HELPER, "--session"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -154,17 +162,18 @@ class ControlSession:
             os.set_blocking(process.stdout.fileno(), False)
             with self._state_lock:
                 if self._closed.is_set():
-                    raise RuntimeError("设备控制会话已关闭")
+                    raise RuntimeError(tr("设备控制会话已关闭", "Device control session is closed"))
                 self._process = process
                 self._authorized = False
             self._buffer.clear()
             ready = self._read_message(process, AUTH_TIMEOUT)
             if (set(ready) != {"type", "protocol"} or ready["type"] != "ready"
                     or type(ready["protocol"]) is not int or ready["protocol"] != 1):
-                raise RuntimeError("设备设置助手协议不兼容")
+                raise RuntimeError(tr("设备设置助手协议不兼容",
+                                      "Device settings helper protocol is incompatible"))
             with self._state_lock:
                 if self._closed.is_set() or self._process is not process:
-                    raise RuntimeError("设备控制会话已关闭")
+                    raise RuntimeError(tr("设备控制会话已关闭", "Device control session is closed"))
                 self._authorized = True
             return process
         except Exception:
@@ -174,28 +183,30 @@ class ControlSession:
     def _write_request(self, process, request):
         payload = (json.dumps(request, ensure_ascii=True, separators=(",", ":")) + "\n").encode("ascii")
         if len(payload) > 2048:
-            raise ValueError("设备设置请求过长")
+            raise ValueError(tr("设备设置请求过长", "Device settings request is too long"))
         # A nonblocking write smaller than PIPE_BUF is atomic. The shared lock
         # gives close() a precise boundary: no new requests after it returns.
         with self._state_lock:
             if self._closed.is_set() or self._process is not process:
-                raise RuntimeError("设备控制会话已关闭")
+                raise RuntimeError(tr("设备控制会话已关闭", "Device control session is closed"))
             if os.write(process.stdin.fileno(), payload) != len(payload):
-                raise RuntimeError("设备设置请求发送不完整，操作未确认")
+                raise RuntimeError(tr("设备设置请求发送不完整，操作未确认",
+                                      "Device settings request was only partially sent; operation not confirmed"))
 
     def set_control(self, name, value):
         # Reject malformed/unavailable requests before any administrator prompt.
         if not isinstance(name, str) or name not in CONTROL_NAMES:
-            raise ValueError("不支持的设备设置")
+            raise ValueError(tr("不支持的设备设置", "Unsupported device setting"))
         control = Backend().controls().get(name, {})
         if not control.get("available"):
-            raise ValueError(control.get("reason") or "内核未提供此设备设置")
+            raise ValueError(control.get("reason") or tr("内核未提供此设备设置",
+                                                          "Kernel does not expose this device setting"))
         if not isinstance(value, str) or value not in control.get("choices", []):
-            raise ValueError("无效的设备设置值")
+            raise ValueError(tr("无效的设备设置值", "Invalid device setting value"))
         with self._operation_lock:
             with self._state_lock:
                 if self._closed.is_set():
-                    raise RuntimeError("设备控制会话已关闭")
+                    raise RuntimeError(tr("设备控制会话已关闭", "Device control session is closed"))
                 process = self._process
             process = process if process is not None else self._start()
             try:
@@ -207,13 +218,17 @@ class ControlSession:
                 expected = {"id", "success", "result" if success is True else "error"}
                 if (set(response) != expected or type(response.get("id")) is not int
                         or response["id"] != request_id or type(success) is not bool):
-                    raise RuntimeError("设备设置助手返回无效响应")
+                    raise RuntimeError(tr("设备设置助手返回无效响应",
+                                          "Device settings helper returned an invalid response"))
                 if not success:
                     if not isinstance(response["error"], str):
-                        raise RuntimeError("设备设置助手返回无效响应")
-                    raise _ControlFailure(response["error"] or "设备设置失败")
+                        raise RuntimeError(tr("设备设置助手返回无效响应",
+                                              "Device settings helper returned an invalid response"))
+                    raise _ControlFailure(response["error"] or tr("设备设置失败",
+                                                                  "Device setting failed"))
                 if response["result"] != value:
-                    raise RuntimeError("设备设置助手未返回请求的内核状态")
+                    raise RuntimeError(tr("设备设置助手未返回请求的内核状态",
+                                          "Device settings helper did not return the requested kernel state"))
                 self._check_process(process)
                 return response["result"]
             except _ControlFailure:

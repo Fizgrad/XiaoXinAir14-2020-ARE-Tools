@@ -48,7 +48,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          test "$RELEASE_TAG" = "linux-v1.4.3"
+          test "$RELEASE_TAG" = "linux-v1.4.4"
       - name: Build reproducible package
         run: |
           sh tools/build-deb.sh
@@ -57,7 +57,7 @@ jobs:
           cmp /tmp/expected-checksums dist/SHA256SUMS
       - name: Verify installed command
         run: |
-          dpkg -i dist/fancontroller_1.4.3_all.deb
+          dpkg -i dist/fancontroller_1.4.4_all.deb
           fancontroller --help
           fancontroller --json > /tmp/fancontroller-status.json
           python3 -c 'import json; data=json.load(open("/tmp/fancontroller-status.json")); assert "identity" in data and "controls" in data'
@@ -105,23 +105,24 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
-          name: XiaoXin Control Center 1.4.3 for Debian
+          name: XiaoXin Control Center 1.4.4 for Debian
           body: |
-            小新控制中心 1.4.3：面向 Debian 13 的原生 GTK 3 硬件管理工具，支持 Wayland 和 X11。
+            小新控制中心 1.4.4：面向 Debian 13 的原生 GTK 3 硬件管理工具，支持 Wayland 和 X11。
 
+            - 完整中英文界面：系统语言为中文时 GUI、CLI 帮助/输出、对话框、运行状态和错误提示均显示中文；英文系统显示英文。
+            - CPU 温度更清晰：CPU 指标卡直接显示温度与频率，温度图例使用友好传感器名称（如 CPU (Tctl)、GPU (edge)、NVMe (Composite)、Wi-Fi、ACPI）。
             - 紧凑仪表盘：CPU、内存、GPU 最近 5 分钟趋势与多传感器温度曲线。
             - 内核支持的散热模式、养护充电、Fn 锁、USB 供电与键盘背光控制。
             - GUI 每次运行首次修改硬件时授权一次，关闭程序即结束授权会话。
             - 硬件清单、健康信息、报告导出与可选电池历史记录。
             - 重排设备控制、硬件健康与设置页面，统一顶栏控件尺寸。
-            - 降低 Python 最低版本至 3.10，兼容 Ubuntu 22.04。
-            - 应用名称跟随系统语言：英文环境显示 XiaoXin Control Center，中文环境显示小新控制中心。
+            - 保持 Python 3.10 最低要求，兼容 Ubuntu 22.04；默认窗口 840x620，无新增依赖。
 
-            下载 `fancontroller_1.4.3_all.deb` 和 `SHA256SUMS`，在下载目录执行：
+            下载 `fancontroller_1.4.4_all.deb` 和 `SHA256SUMS`，在下载目录执行：
 
             ```sh
             sha256sum -c SHA256SUMS
-            sudo apt install ./fancontroller_1.4.3_all.deb
+            sudo apt install ./fancontroller_1.4.4_all.deb
             fancontroller
             ```
 

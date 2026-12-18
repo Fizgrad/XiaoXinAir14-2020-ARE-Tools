@@ -21,24 +21,43 @@ from .display import initial_window_size
 from .state import (Automation, BatteryHistory, Settings, autostart_path,
                     process_names, set_autostart)
 from .temperature_chart import ResourceChart, TemperatureChart
+from .i18n import tr
 
 
-LABELS = {"profile": "Fn+Q 散热模式", "conservation": "养护充电",
-          "usb_charging": "USB 持续供电", "fn_lock": "Fn 锁",
-          "keyboard_backlight": "键盘背光", "fan_dust": "单次除尘"}
-VALUES = {"low-power": "节能 / 静音", "balanced": "智能散热 / 均衡", "performance": "性能"}
-PROFILE_CHOICES = (("low-power", "节能"), ("balanced", "均衡"), ("performance", "性能"))
-BATTERY_STATUS = {"Charging": ("充电中", "badge-ok"), "Discharging": ("放电中", "badge-info"),
-                  "Full": ("已充满", "badge-ok"), "Not charging": ("未充电", "badge-unknown"),
-                  "Unknown": ("状态未知", "badge-unknown")}
-HEALTH_MARKS = {"ok": ("正常", "badge-ok"), "warning": ("需关注", "badge-warning"),
-                "unknown": ("暂无数据", "badge-unknown")}
+PROFILE_VALUES = ("low-power", "balanced", "performance")
+
+
+def control_label(name):
+    labels = {
+        "profile": tr("Fn+Q 散热模式", "Fn+Q thermal mode"),
+        "conservation": tr("养护充电", "Battery conservation"),
+        "usb_charging": tr("USB 持续供电", "USB always-on charging"),
+        "fn_lock": tr("Fn 锁", "Fn lock"),
+        "keyboard_backlight": tr("键盘背光", "Keyboard backlight"),
+        "fan_dust": tr("单次除尘", "Fan dust cleaning"),
+    }
+    return labels.get(name, name)
+
+
+def profile_values():
+    return {
+        "low-power": tr("节能 / 静音", "Power saving / Quiet"),
+        "balanced": tr("智能散热 / 均衡", "Balanced"),
+        "performance": tr("性能", "Performance"),
+    }
+
+
+def profile_choices():
+    return (("low-power", tr("节能", "Power save")),
+            ("balanced", tr("均衡", "Balanced")),
+            ("performance", tr("性能", "Performance")))
 
 CSS = b"""
 headerbar.compact-titlebar { min-height: 32px; padding: 2px 8px; }
-headerbar.compact-titlebar button { min-height: 26px; min-width: 26px; padding: 0 8px; margin: 0; }
-headerbar.compact-titlebar .compact-tabs button { min-width: 0; padding: 0 12px; }
-headerbar.compact-titlebar .app-title { font-weight: bold; }
+headerbar.compact-titlebar button { min-height: 26px; min-width: 0; padding: 0 8px; margin: 0; }
+headerbar.compact-titlebar .compact-tabs button { min-width: 0; padding: 0 6px; }
+headerbar.compact-titlebar .compact-tabs label { font-size: 0.90em; }
+headerbar.compact-titlebar .app-title { font-weight: bold; font-size: 0.94em; }
 .card { background-color: @theme_base_color; border: 1px solid alpha(@theme_fg_color, 0.10); border-radius: 12px; }
 .tile { background-color: alpha(@theme_fg_color, 0.04); border: 1px solid alpha(@theme_fg_color, 0.07); border-radius: 8px; }
 .hint-card { background-color: alpha(@theme_fg_color, 0.035); border: 1px solid alpha(@theme_fg_color, 0.08); border-radius: 10px; }
@@ -78,20 +97,48 @@ progressbar progress { min-height: 8px; }
 
 def control_value(name, value):
     if name == "profile":
-        return VALUES.get(value, value)
+        return profile_values().get(value, value)
     if name in ("conservation", "usb_charging", "fn_lock"):
-        return "开启" if value == "1" else "关闭"
+        return tr("开启", "On") if value == "1" else tr("关闭", "Off")
     if name == "keyboard_backlight":
-        return "关闭" if value == "0" else "亮度 " + value
+        return tr("关闭", "Off") if value == "0" else tr("亮度 ", "Brightness ") + value
     return value
 
 
 def number(value, unit="", digits=1):
-    return "暂无数据" if value is None else f"{value:.{digits}f}{unit}"
+    return tr("暂无数据", "No data") if value is None else f"{value:.{digits}f}{unit}"
 
 
 def battery_status(value):
-    return BATTERY_STATUS.get(value, (value or "状态未知", "badge-unknown"))
+    statuses = {
+        "Charging": (tr("充电中", "Charging"), "badge-ok"),
+        "Discharging": (tr("放电中", "Discharging"), "badge-info"),
+        "Full": (tr("已充满", "Full"), "badge-ok"),
+        "Not charging": (tr("未充电", "Not charging"), "badge-unknown"),
+        "Unknown": (tr("状态未知", "Unknown"), "badge-unknown"),
+    }
+    return statuses.get(value, (value or tr("状态未知", "Unknown"), "badge-unknown"))
+
+
+def health_mark(level):
+    marks = {
+        "ok": (tr("正常", "OK"), "badge-ok"),
+        "warning": (tr("需关注", "Attention"), "badge-warning"),
+        "unknown": (tr("暂无数据", "No data"), "badge-unknown"),
+    }
+    return marks.get(level, (str(level), "badge-unknown"))
+
+
+def cpu_summary(metrics):
+    temperatures = metrics.get("temperatures", [])
+    cpu_temp = next((sensor.get("celsius") for sensor in temperatures
+                     if sensor.get("kind") == "cpu"), None)
+    parts = []
+    if cpu_temp is not None:
+        parts.append(f"{cpu_temp:.1f} °C")
+    if metrics.get("cpu_mhz") is not None:
+        parts.append(number(metrics.get("cpu_mhz"), " MHz", 0))
+    return " · ".join(parts) if parts else tr("暂无数据", "No data")
 
 
 def label(text="", style=None, xalign=0):
@@ -102,10 +149,10 @@ def label(text="", style=None, xalign=0):
     return widget
 
 
-def wrapped(text="", style=None):
+def wrapped(text="", style=None, max_chars=80):
     widget = label(text, style)
     widget.set_line_wrap(True)
-    widget.set_max_width_chars(80)
+    widget.set_max_width_chars(max_chars)
     return widget
 
 
@@ -165,12 +212,12 @@ def set_badge(widget, text, style):
     widget.set_text(text)
 
 
-def setting_row(title, subtitle, control):
+def setting_row(title, subtitle, control, max_chars=80):
     row = Gtk.Box(spacing=16)
     row.get_style_context().add_class("setting-row")
     text = box(2)
     text.pack_start(label(title, "row-title"), False, False, 0)
-    text.pack_start(wrapped(subtitle, "row-sub"), False, False, 0)
+    text.pack_start(wrapped(subtitle, "row-sub", max_chars), False, False, 0)
     row.pack_start(text, True, True, 0)
     control.set_valign(Gtk.Align.CENTER)
     row.pack_end(control, False, False, 0)
@@ -196,7 +243,7 @@ class Window(Gtk.Window):
         self.snapshot = None
         self.polling = False
         self.busy = False
-        self.sample_status = "正在读取设备信息…"
+        self.sample_status = tr("正在读取设备信息…", "Reading device information…")
         self.feedback_message = ""
         self.feedback_until = 0
         self.closed = False
@@ -214,9 +261,10 @@ class Window(Gtk.Window):
         header.set_tooltip_text(f"Debian · {__version__}")
         header.get_style_context().add_class("compact-titlebar")
         header.set_show_close_button(True)
-        export = Gtk.Button(label="导出报告")
+        export = Gtk.Button(label=tr("导出报告", "Export Report"))
         export.set_valign(Gtk.Align.CENTER)
-        export.set_tooltip_text("导出硬件报告（JSON / HTML）")
+        export.set_tooltip_text(tr("导出硬件报告（JSON / HTML）",
+                                   "Export hardware report (JSON / HTML)"))
         export.connect("clicked", self.export)
         header.pack_end(export)
         self.set_titlebar(header)
@@ -237,8 +285,10 @@ class Window(Gtk.Window):
         root.pack_end(status_bar, False, False, 0)
 
         self.pages = {}
-        for name, title in (("dashboard", "仪表盘"), ("controls", "设备控制"),
-                            ("hardware", "硬件健康"), ("settings", "设置")):
+        for name, title in (("dashboard", tr("仪表盘", "Dashboard")),
+                            ("controls", tr("设备控制", "Controls")),
+                            ("hardware", tr("硬件健康", "Hardware")),
+                            ("settings", tr("设置", "Settings"))):
             content = box(12)
             content.set_border_width(14)
             if name == "hardware":
@@ -267,18 +317,20 @@ class Window(Gtk.Window):
 
     def make_dashboard(self):
         page = self.pages["dashboard"]
-        monitor = section("实时监控", page, subtitle="最近 5 分钟", spacing=8)
+        monitor = section(tr("实时监控", "Live Monitoring"), page,
+                          subtitle=tr("最近 5 分钟", "Last 5 minutes"), spacing=8)
         tiles = box(10, Gtk.Orientation.HORIZONTAL, homogeneous=True)
+        self.memory_name = tr("内存", "Memory")
         self.resource_charts = {name: ResourceChart(name, color) for name, color in
-                                (("CPU", "#e76f36"), ("内存", "#3b82f6"), ("GPU", "#ab65d9"))}
+                                (("CPU", "#e76f36"), (self.memory_name, "#3b82f6"), ("GPU", "#ab65d9"))}
         for chart in self.resource_charts.values():
             tiles.pack_start(chart, True, True, 0)
         monitor.pack_start(tiles, False, False, 0)
         self.temperature_chart = TemperatureChart()
         monitor.pack_start(self.temperature_chart, False, False, 0)
         fan_row = box(8, Gtk.Orientation.HORIZONTAL)
-        fan_row.pack_start(label("风扇转速", "caption"), False, False, 0)
-        self.thermal_label = label("暂无数据", "fan-value")
+        fan_row.pack_start(label(tr("风扇转速", "Fan speed"), "caption"), False, False, 0)
+        self.thermal_label = label(tr("暂无数据", "No data"), "fan-value")
         self.thermal_label.set_line_wrap(True)
         self.thermal_label.set_hexpand(True)
         fan_row.pack_start(self.thermal_label, True, True, 0)
@@ -288,14 +340,15 @@ class Window(Gtk.Window):
         page.pack_start(bottom, False, False, 0)
         self.battery_badge = label("", "badge")
         self.battery_badge.get_style_context().add_class("badge-unknown")
-        battery = section("电池", bottom, accessory=self.battery_badge, spacing=6, expand=True)
+        battery = section(tr("电池", "Battery"), bottom, accessory=self.battery_badge,
+                          spacing=6, expand=True)
         battery_body = box(14, Gtk.Orientation.HORIZONTAL)
         battery.pack_start(battery_body, False, False, 0)
         percent_col = box(0)
         self.battery_percent = label("—", "battery-percent")
         self.battery_percent.set_valign(Gtk.Align.END)
         percent_col.pack_start(self.battery_percent, False, False, 0)
-        percent_col.pack_start(label("当前电量", "metric-sub"), False, False, 0)
+        percent_col.pack_start(label(tr("当前电量", "Battery level"), "metric-sub"), False, False, 0)
         battery_body.pack_start(percent_col, False, False, 0)
         stats = Gtk.Grid(column_spacing=18, row_spacing=6, hexpand=True, valign=Gtk.Align.CENTER)
         self.battery_health = label("—", "stat-value")
@@ -303,30 +356,32 @@ class Window(Gtk.Window):
         self.battery_cycles = label("—", "stat-value")
         self.battery_design = label("—", "stat-value")
         for col, row, caption, widget in (
-                (0, 0, "健康度", self.battery_health), (1, 0, "功率", self.battery_power),
-                (0, 1, "循环次数", self.battery_cycles), (1, 1, "设计容量", self.battery_design)):
+                (0, 0, tr("健康度", "Health"), self.battery_health),
+                (1, 0, tr("功率", "Power"), self.battery_power),
+                (0, 1, tr("循环次数", "Cycles"), self.battery_cycles),
+                (1, 1, tr("设计容量", "Design capacity"), self.battery_design)):
             cell = box(0)
             cell.pack_start(label(caption, "caption"), False, False, 0)
             cell.pack_start(widget, False, False, 0)
             stats.attach(cell, col, row, 1, 1)
         battery_body.pack_start(stats, True, True, 0)
-        self.battery_capacity = wrapped("正在读取电池信息…", "row-sub")
+        self.battery_capacity = wrapped(tr("正在读取电池信息…", "Reading battery information…"), "row-sub")
         battery.pack_start(self.battery_capacity, False, False, 0)
 
         right = box(10)
         right.set_size_request(300, -1)
         bottom.pack_start(right, False, True, 0)
-        device = section("当前设备", right, spacing=3)
-        self.identity_primary = ellipsized("正在识别设备…", "device-model")
+        device = section(tr("当前设备", "Current Device"), right, spacing=3)
+        self.identity_primary = ellipsized(tr("正在识别设备…", "Identifying device…"), "device-model")
         self.identity_cpu = ellipsized("", "row-sub")
         self.identity_os = ellipsized("", "row-sub")
         device.pack_start(self.identity_primary, False, False, 0)
         device.pack_start(self.identity_cpu, False, False, 0)
         device.pack_start(self.identity_os, False, False, 0)
         device.pack_start(separator(), False, False, 0)
-        recent_header = label("最近操作", "metric-title")
+        recent_header = label(tr("最近操作", "Recent Activity"), "metric-title")
         device.pack_start(recent_header, False, False, 0)
-        self.feedback_label = wrapped("尚无设置操作", "row-sub")
+        self.feedback_label = wrapped(tr("尚无设置操作", "No setting changes yet"), "row-sub")
         self.feedback_label.set_ellipsize(Pango.EllipsizeMode.END)
         self.feedback_label.set_lines(2)
         device.pack_start(self.feedback_label, False, False, 0)
@@ -336,27 +391,39 @@ class Window(Gtk.Window):
         columns = box(12, Gtk.Orientation.HORIZONTAL, homogeneous=True)
         columns.set_valign(Gtk.Align.START)
         page.pack_start(columns, False, False, 0)
-        thermal = section("散热模式", columns, subtitle="Fn+Q", spacing=0, expand=True)
+        thermal = section(tr("散热模式", "Thermal Mode"), columns, subtitle="Fn+Q",
+                          spacing=0, expand=True)
         self.control_boxes = {"thermal": box(0), "device": box(0)}
         thermal.pack_start(self.control_boxes["thermal"], False, False, 0)
-        thermal_hint = wrapped("通过 platform_profile 写入并由内核回读确认。手动修改后，自动切换会暂停 10 分钟。", "row-sub")
+        thermal_hint = wrapped(tr("通过 platform_profile 写入并由内核回读确认。手动修改后，自动切换会暂停 10 分钟。",
+                                  "Writes through platform_profile and verifies via kernel readback. "
+                                  "Manual changes pause automatic switching for 10 minutes."),
+                               "row-sub", 52)
         thermal_hint.set_margin_top(8)
         thermal.pack_start(thermal_hint, False, False, 0)
-        device = section("设备开关", columns, subtitle="按设备能力显示", spacing=0, expand=True)
+        device = section(tr("设备开关", "Device Toggles"), columns,
+                         subtitle=tr("按设备能力显示", "Shown based on device capabilities"),
+                         spacing=0, expand=True)
         device.pack_start(self.control_boxes["device"], False, False, 0)
         hint = box(0)
         hint.get_style_context().add_class("hint-card")
         hint.set_border_width(12)
-        hint.pack_start(wrapped("首次修改设备设置时，系统会请求一次管理员授权；授权仅在本次运行有效，关闭窗口后自动结束。", "row-sub"), False, False, 0)
+        hint.pack_start(wrapped(
+            tr("首次修改设备设置时，系统会请求一次管理员授权；授权仅在本次运行有效，关闭窗口后自动结束。",
+               "The first device setting change requests administrator authorization once. "
+               "Authorization lasts only for this run and ends when the window closes."),
+            "row-sub", 52), False, False, 0)
         page.pack_start(hint, False, False, 0)
 
     def make_hardware(self):
         page = self.pages["hardware"]
-        self.search = Gtk.SearchEntry(placeholder_text="搜索设备、分类或型号")
+        self.search = Gtk.SearchEntry(placeholder_text=tr("搜索设备、分类或型号",
+                                                          "Search devices, categories or models"))
         self.search.set_size_request(260, -1)
         self.search.connect("search-changed", self.filter_inventory)
         self.inventory_count = label("", "section-subtitle")
-        hardware = section("硬件清单", page, subtitle=self.inventory_count, accessory=self.search,
+        hardware = section(tr("硬件清单", "Hardware Inventory"), page,
+                           subtitle=self.inventory_count, accessory=self.search,
                            spacing=10, expand=True)
         self.inventory = Gtk.ListStore(str, str, str)
         self.filtered = self.inventory.filter_new()
@@ -366,7 +433,9 @@ class Window(Gtk.Window):
         tree.set_headers_visible(True)
         tree.set_enable_search(False)
         tree.set_activate_on_single_click(False)
-        for i, (title, width, expand) in enumerate((("分类", 88, False), ("设备", 200, False), ("详情", 0, True))):
+        for i, (title, width, expand) in enumerate(((tr("分类", "Category"), 88, False),
+                                                   (tr("设备", "Device"), 200, False),
+                                                   (tr("详情", "Details"), 0, True))):
             cell = Gtk.CellRendererText()
             cell.set_property("ypad", 6)
             cell.set_property("xpad", 6)
@@ -384,7 +453,7 @@ class Window(Gtk.Window):
         tree_scroll.set_shadow_type(Gtk.ShadowType.NONE)
         tree_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         tree_scroll.add(tree)
-        self.inventory_empty = label("没有匹配的设备", "dim-label", xalign=0.5)
+        self.inventory_empty = label(tr("没有匹配的设备", "No matching devices"), "dim-label", xalign=0.5)
         self.inventory_empty.set_halign(Gtk.Align.CENTER)
         self.inventory_empty.set_valign(Gtk.Align.CENTER)
         self.inventory_empty.set_no_show_all(True)
@@ -392,7 +461,7 @@ class Window(Gtk.Window):
         overlay.add(tree_scroll)
         overlay.add_overlay(self.inventory_empty)
         hardware.pack_start(overlay, True, True, 0)
-        health = section("健康检查", page, spacing=6)
+        health = section(tr("健康检查", "Health Check"), page, spacing=6)
         self.health_box = box(2)
         health.pack_start(self.health_box, False, False, 0)
 
@@ -402,26 +471,34 @@ class Window(Gtk.Window):
         page.pack_start(columns, False, False, 0)
         self.auto_toggle = Gtk.Switch(halign=Gtk.Align.END, valign=Gtk.Align.CENTER)
         self.auto_toggle.set_active(self.settings.values["automation"])
-        self.auto_toggle.set_tooltip_text("启用自动场景")
+        self.auto_toggle.set_tooltip_text(tr("启用自动场景", "Enable automatic profiles"))
         auto_switch = box(6, Gtk.Orientation.HORIZONTAL)
-        auto_switch.pack_start(label("启用", "row-sub"), False, False, 0)
+        auto_switch.pack_start(label(tr("启用", "Enable"), "row-sub"), False, False, 0)
         auto_switch.pack_start(self.auto_toggle, False, False, 0)
-        automatic = section("自动场景", columns, subtitle="按电源与进程规则切换", accessory=auto_switch,
-                            spacing=6, expand=True)
-        self.ac_choice, self.battery_choice = ChoiceButtons(PROFILE_CHOICES), ChoiceButtons(PROFILE_CHOICES)
-        power = Gtk.Grid(column_homogeneous=True, column_spacing=14, row_spacing=4, hexpand=True)
-        for col, (choice, key, title) in enumerate(((self.ac_choice, "ac_profile", "接通电源"),
-                                                    (self.battery_choice, "battery_profile", "使用电池"))):
+        automatic = section(tr("自动场景", "Automatic Profiles"), columns,
+                            subtitle=tr("按电源与进程规则切换",
+                                        "By power and process rules"),
+                            accessory=auto_switch, spacing=6, expand=True)
+        choices = profile_choices()
+        self.ac_choice, self.battery_choice = ChoiceButtons(choices), ChoiceButtons(choices)
+        power = box(8)
+        for choice, key, title in (
+                (self.ac_choice, "ac_profile", tr("接通电源", "On AC power")),
+                (self.battery_choice, "battery_profile", tr("使用电池", "On battery"))):
             choice.set_active_id(self.settings.values[key])
             choice.set_hexpand(True)
             block = box(4)
             block.set_hexpand(True)
             block.pack_start(label(title, "metric-title"), False, False, 0)
             block.pack_start(choice, True, True, 0)
-            power.attach(block, col, 0, 1, 1)
+            power.pack_start(block, False, False, 0)
         automatic.pack_start(power, False, False, 0)
-        automatic.pack_start(label("应用规则", "metric-title"), False, False, 0)
-        automatic.pack_start(wrapped("每行一条，按顺序匹配：进程名=模式（low-power / balanced / performance）。例如 firefox=balanced。", "caption"), False, False, 0)
+        automatic.pack_start(label(tr("应用规则", "Application Rules"), "metric-title"), False, False, 0)
+        automatic.pack_start(wrapped(
+            tr("每行一条，按顺序匹配：进程名=模式（low-power / balanced / performance）。例如 firefox=balanced。",
+               "One rule per line, matched in order: process=profile "
+               "(low-power / balanced / performance). For example: firefox=balanced."),
+            "caption", 56), False, False, 0)
         editor = Gtk.ScrolledWindow()
         editor.set_shadow_type(Gtk.ShadowType.NONE)
         editor.get_style_context().add_class("field")
@@ -439,45 +516,62 @@ class Window(Gtk.Window):
         automatic.pack_start(editor, False, False, 0)
         status_row = box(8, Gtk.Orientation.HORIZONTAL)
         status_left = box(1)
-        self.auto_status = label(self.automation.status, "row-sub")
+        self.auto_status = wrapped(self.automation.status, "row-sub", 26)
         status_left.pack_start(self.auto_status, False, False, 0)
-        status_left.pack_start(label("切换间隔 30 秒 · 手动优先 10 分钟", "caption"), False, False, 0)
+        status_left.pack_start(wrapped(tr("切换间隔 30 秒 · 手动优先 10 分钟",
+                                         "Switch interval 30 s · Manual override 10 min"),
+                                      "caption", 26), False, False, 0)
         status_row.pack_start(status_left, True, True, 0)
-        resume = Gtk.Button(label="恢复自动切换")
+        resume = Gtk.Button(label=tr("恢复自动切换", "Resume Auto Switching"))
         resume.set_valign(Gtk.Align.CENTER)
-        resume.set_tooltip_text("清除手动优先暂停并恢复自动切换")
+        resume.set_tooltip_text(tr("清除手动优先暂停并恢复自动切换",
+                                   "Clear the manual override pause and resume automatic switching"))
         resume.connect("clicked", lambda _: self.automation.resume())
         status_row.pack_end(resume, False, False, 0)
         automatic.pack_start(status_row, False, False, 0)
 
         right = box(12)
-        right.set_size_request(300, -1)
+        right.set_size_request(260, -1)
         columns.pack_start(right, False, True, 0)
-        desktop = section("启动与记录", right, spacing=4)
+        desktop = section(tr("启动与记录", "Startup & Logging"), right, spacing=4)
         self.startup_toggle = Gtk.Switch(halign=Gtk.Align.END, valign=Gtk.Align.CENTER)
         self.startup_toggle.set_active(autostart_path().exists())
-        self.startup_toggle.set_tooltip_text("登录时启动")
-        desktop.pack_start(setting_row("登录时启动", "登录桌面后自动启动小新控制中心", self.startup_toggle), False, False, 0)
+        self.startup_toggle.set_tooltip_text(tr("登录时启动", "Start automatically on login"))
+        desktop.pack_start(setting_row(
+            tr("登录时启动", "Launch at login"),
+            tr("登录桌面后自动启动小新控制中心",
+               f"Start {APP_NAME} automatically after desktop login"), self.startup_toggle,
+            max_chars=30), False, False, 0)
         desktop.pack_start(separator(), False, False, 0)
         self.record_toggle = Gtk.Switch(halign=Gtk.Align.END, valign=Gtk.Align.CENTER)
         self.record_toggle.set_active(self.settings.values["record_battery"])
-        self.record_toggle.set_tooltip_text("记录电池历史")
-        desktop.pack_start(setting_row("记录电池历史", "每 30 秒记录一次，自动保留最近 30 天", self.record_toggle), False, False, 0)
+        self.record_toggle.set_tooltip_text(tr("记录电池历史", "Record battery history"))
+        desktop.pack_start(setting_row(
+            tr("记录电池历史", "Record battery history"),
+            tr("每 30 秒记录一次，自动保留最近 30 天",
+               "Record once every 30 seconds; keep the last 30 days"), self.record_toggle,
+            max_chars=30), False, False, 0)
         desktop.pack_start(separator(), False, False, 0)
         export_row = box(8, Gtk.Orientation.HORIZONTAL)
-        export_row.pack_start(label("电池历史可导出为 CSV 文件", "row-sub"), True, False, 0)
-        export = Gtk.Button(label="导出 CSV")
+        export_row.pack_start(wrapped(tr("电池历史可导出为 CSV 文件",
+                                         "Battery history can be exported as CSV"),
+                                      "row-sub", 26),
+                              True, True, 0)
+        export = Gtk.Button(label=tr("导出 CSV", "Export CSV"))
         export.set_valign(Gtk.Align.CENTER)
-        export.set_tooltip_text("导出电池历史 CSV")
+        export.set_tooltip_text(tr("导出电池历史 CSV", "Export battery history as CSV"))
         export.connect("clicked", self.export_history)
         export_row.pack_end(export, False, False, 0)
         desktop.pack_start(export_row, False, False, 0)
-        desktop.pack_start(wrapped("配置与历史保存在用户目录，卸载软件包时不会删除。", "caption"), False, False, 0)
+        desktop.pack_start(wrapped(
+            tr("配置与历史保存在用户目录，卸载软件包时不会删除。",
+               "Settings and history are stored in your home directory and are not removed when the package is uninstalled."),
+            "caption", 32), False, False, 0)
 
         actions = box(10, Gtk.Orientation.HORIZONTAL)
-        tip = label("修改后点击保存生效", "caption")
+        tip = label(tr("修改后点击保存生效", "Click Save to apply changes"), "caption")
         tip.set_valign(Gtk.Align.CENTER)
-        save = Gtk.Button(label="保存设置")
+        save = Gtk.Button(label=tr("保存设置", "Save Settings"))
         save.get_style_context().add_class("suggested-action")
         save.set_size_request(110, -1)
         save.connect("clicked", self.save_settings)
@@ -496,8 +590,10 @@ class Window(Gtk.Window):
                 if not line.strip():
                     continue
                 name, sep, profile = line.strip().partition("=")
-                if not sep or not name.strip() or profile.strip() not in VALUES:
-                    raise ValueError("应用规则格式应为 进程名=low-power/balanced/performance")
+                if not sep or not name.strip() or profile.strip() not in PROFILE_VALUES:
+                    raise ValueError(tr(
+                        "应用规则格式应为 进程名=low-power/balanced/performance",
+                        "Rule format must be process=low-power/balanced/performance"))
                 rules.append({"process": name.strip(), "profile": profile.strip()})
             new_values = dict(self.settings.values, automation=self.auto_toggle.get_active(),
                 ac_profile=self.ac_choice.get_active_id(), battery_profile=self.battery_choice.get_active_id(),
@@ -512,9 +608,9 @@ class Window(Gtk.Window):
                 self.settings.save()
                 raise
             self.automation.resume()
-            self.feedback("设置已保存")
+            self.feedback(tr("设置已保存", "Settings saved"))
         except (OSError, ValueError) as exc:
-            self.feedback("保存失败：" + str(exc))
+            self.feedback(tr("保存失败：", "Save failed: ") + str(exc))
 
     def feedback(self, message):
         self.feedback_message = message
@@ -525,7 +621,7 @@ class Window(Gtk.Window):
 
     def render_recent(self):
         if not self.recent:
-            self.feedback_label.set_text("尚无设置操作")
+            self.feedback_label.set_text(tr("尚无设置操作", "No setting changes yet"))
             self.feedback_label.set_tooltip_text(None)
             return
         entries = list(self.recent)
@@ -534,7 +630,9 @@ class Window(Gtk.Window):
 
     def refresh_status(self):
         if self.busy:
-            text = "正在应用设置…" if self.control_session.authorized else "等待管理员授权并应用设置…"
+            text = (tr("正在应用设置…", "Applying settings…") if self.control_session.authorized
+                    else tr("等待管理员授权并应用设置…",
+                            "Waiting for administrator authorization to apply settings…"))
         elif time.monotonic() < self.feedback_until:
             text = self.feedback_message
         else:
@@ -560,12 +658,12 @@ class Window(Gtk.Window):
     def poll_error(self, message):
         self.polling = False
         if not self.closed:
-            self.sample_status = "读取失败：" + message
+            self.sample_status = tr("读取失败：", "Read failed: ") + message
             self.temperature_chart.add([])
             for chart in self.resource_charts.values():
                 chart.add([])
-                chart.set_subtitle("暂无数据")
-            self.thermal_label.set_text("暂无数据")
+                chart.set_subtitle(tr("暂无数据", "No data"))
+            self.thermal_label.set_text(tr("暂无数据", "No data"))
             self.refresh_status()
         return False
 
@@ -584,11 +682,11 @@ class Window(Gtk.Window):
 
     def update_battery(self, batteries):
         if not batteries:
-            set_badge(self.battery_badge, "未检测到电池", "badge-unknown")
+            set_badge(self.battery_badge, tr("未检测到电池", "No battery detected"), "badge-unknown")
             self.battery_percent.set_text("—")
             for widget in (self.battery_health, self.battery_power, self.battery_cycles, self.battery_design):
                 widget.set_text("—")
-            self.battery_capacity.set_text("未检测到系统电池")
+            self.battery_capacity.set_text(tr("未检测到系统电池", "No system battery detected"))
             self.battery_capacity.set_tooltip_text(None)
             return
         battery = batteries[0]
@@ -597,22 +695,32 @@ class Window(Gtk.Window):
         self.battery_percent.set_text(number(battery.get("percent"), "%"))
         self.battery_health.set_text(number(battery.get("health_percent"), "%"))
         self.battery_power.set_text(number(battery.get("power_w"), " W"))
-        self.battery_cycles.set_text(number(battery.get("cycles"), " 次", 0))
+        self.battery_cycles.set_text(number(battery.get("cycles"), tr(" 次", " cycles"), 0))
         self.battery_design.set_text(number(battery.get("energy_design_wh"), " Wh"))
-        footer = (f"当前容量 {number(battery.get('energy_now_wh'), ' Wh')}  ·  "
-                  f"满充容量 {number(battery.get('energy_full_wh'), ' Wh')}")
+        now_wh = number(battery.get("energy_now_wh"), " Wh")
+        full_wh = number(battery.get("energy_full_wh"), " Wh")
+        footer = tr(f"当前容量 {now_wh}  ·  满充容量 {full_wh}",
+                    f"Current capacity {now_wh}  ·  Full charge capacity {full_wh}")
         if len(batteries) > 1:
-            footer += f"  ·  另有 {len(batteries) - 1} 块电池"
+            extra = len(batteries) - 1
+            footer += tr(f"  ·  另有 {extra} 块电池",
+                         f"  ·  {extra} more {'battery' if extra == 1 else 'batteries'}")
         self.battery_capacity.set_text(footer)
         lines = []
         for item in batteries:
             status = battery_status(item.get("status"))[0]
-            lines.append(
+            lines.append(tr(
                 f"{item['name']} · {status} · {number(item.get('percent'), '%')}\n"
                 f"健康度 {number(item.get('health_percent'), '%')}  ·  功率 {number(item.get('power_w'), ' W')}"
                 f"  ·  循环 {number(item.get('cycles'), '', 0)}\n"
                 f"容量 {number(item.get('energy_now_wh'), ' Wh')} / {number(item.get('energy_full_wh'), ' Wh')}"
-                f"  ·  设计容量 {number(item.get('energy_design_wh'), ' Wh')}")
+                f"  ·  设计容量 {number(item.get('energy_design_wh'), ' Wh')}",
+                f"{item['name']} · {status} · {number(item.get('percent'), '%')}\n"
+                f"Health {number(item.get('health_percent'), '%')}  ·  Power {number(item.get('power_w'), ' W')}"
+                f"  ·  Cycles {number(item.get('cycles'), '', 0)}\n"
+                f"Capacity {number(item.get('energy_now_wh'), ' Wh')} / "
+                f"{number(item.get('energy_full_wh'), ' Wh')}"
+                f"  ·  Design capacity {number(item.get('energy_design_wh'), ' Wh')}"))
         self.battery_capacity.set_tooltip_text("\n\n".join(lines))
 
     def update_health(self, health):
@@ -620,7 +728,7 @@ class Window(Gtk.Window):
         self.health_names = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
         names = self.health_names
         for item in health:
-            caption, style = HEALTH_MARKS.get(item.get("level"), (str(item.get("level", "")), "badge-unknown"))
+            caption, style = health_mark(item.get("level"))
             row = Gtk.Box(spacing=10)
             row.get_style_context().add_class("health-row")
             badge = label(caption, "badge", xalign=0.5)
@@ -649,18 +757,19 @@ class Window(Gtk.Window):
         self.snapshot = data
         identity, metrics = data["identity"], data["metrics"]
         self.update_identity(identity)
-        for name, key in (("CPU", "cpu_percent"), ("内存", "memory_percent"), ("GPU", "gpu_percent")):
+        for name, key in (("CPU", "cpu_percent"), (self.memory_name, "memory_percent"),
+                          ("GPU", "gpu_percent")):
             self.resource_charts[name].add([{"name": name, "value": metrics.get(key)}])
-        cpu_mhz = metrics.get("cpu_mhz")
-        self.resource_charts["CPU"].set_subtitle("频率 " + number(cpu_mhz, " MHz", 0)
-                                                 if cpu_mhz is not None else "暂无数据")
+        temperatures = metrics.get("temperatures", [])
+        self.resource_charts["CPU"].set_subtitle(cpu_summary(metrics))
         memory_used, memory_total = metrics.get("memory_used_gib"), metrics.get("memory_total_gib")
-        self.resource_charts["内存"].set_subtitle(
+        self.resource_charts[self.memory_name].set_subtitle(
             f"{number(memory_used, ' GiB')} / {number(memory_total, ' GiB')}"
-            if memory_used is not None and memory_total is not None else "暂无数据")
+            if memory_used is not None and memory_total is not None else tr("暂无数据", "No data"))
         self.resource_charts["GPU"].set_subtitle(
-            "当前利用率" if metrics.get("gpu_percent") is not None else "暂无数据")
-        self.temperature_chart.add(metrics.get("temperatures", []))
+            tr("当前利用率", "Current utilization") if metrics.get("gpu_percent") is not None
+            else tr("暂无数据", "No data"))
+        self.temperature_chart.add(temperatures)
         sensors = metrics.get("fans", [])
         if sensors:
             parts = []
@@ -670,7 +779,7 @@ class Window(Gtk.Window):
                 parts.append(f'<span fgalpha="68%">{name}</span>  <b>{reading}</b>')
             self.thermal_label.set_markup("   ·   ".join(parts))
         else:
-            self.thermal_label.set_text("暂无数据")
+            self.thermal_label.set_text(tr("暂无数据", "No data"))
         self.update_battery(data["batteries"])
         self.update_health(data["health"])
 
@@ -681,19 +790,22 @@ class Window(Gtk.Window):
             self.inventory.clear()
             for item in inventory:
                 self.inventory.append([str(item.get(k, "")) for k in ("category", "name", "details")])
-            self.inventory_count.set_text(f"共 {len(inventory)} 项")
+            self.inventory_count.set_text(tr(f"共 {len(inventory)} 项",
+                                              f"{len(inventory)} {'item' if len(inventory) == 1 else 'items'}"))
             self.update_inventory_empty()
 
         controls_signature = json.dumps(data["controls"], sort_keys=True)
         if controls_signature != self.control_signature and not self.busy:
             self.update_controls(data["controls"])
             self.control_signature = controls_signature
-        self.sample_status = "监控中 · 更新于 " + datetime.datetime.now().strftime("%H:%M:%S")
+        self.sample_status = (tr("监控中 · 更新于 ", "Monitoring · Updated at ")
+                              + datetime.datetime.now().strftime("%H:%M:%S"))
         if self.settings.values["record_battery"] and not self.smoke_test:
             try:
                 self.history.add(data["batteries"])
             except OSError as exc:
-                self.sample_status += " · 电池历史写入失败：" + str(exc)
+                self.sample_status += (tr(" · 电池历史写入失败：", " · Battery history write failed: ")
+                                       + str(exc))
         profile = data["controls"].get("profile", {})
         online = next((b.get("online") for b in data["batteries"] if b.get("online") is not None), None)
         if not self.busy and not self.smoke_test:
@@ -706,15 +818,20 @@ class Window(Gtk.Window):
         return False
 
     def make_control_row(self, name, state):
-        row = Gtk.Box(spacing=16)
+        vertical = name == "profile"
+        row = Gtk.Box(spacing=6 if vertical else 16,
+                      orientation=Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL)
         row.get_style_context().add_class("control-row")
         text = box(2)
-        text.pack_start(label(LABELS.get(name, name), "row-title"), False, False, 0)
+        text.pack_start(label(control_label(name), "row-title"), False, False, 0)
         available = state["available"] and name != "fan_dust"
-        sub_text = ("当前：" + control_value(name, state["value"])) if available else (state.get("reason") or "暂不可用")
+        if available:
+            sub_text = tr("当前：", "Current: ") + control_value(name, state["value"])
+        else:
+            sub_text = state.get("reason") or tr("暂不可用", "Unavailable")
         text.pack_start(wrapped(sub_text, "row-sub"), False, False, 0)
-        row.pack_start(text, True, True, 0)
-        row.set_tooltip_text(("当前：" + control_value(name, state["value"])) if state["available"] else sub_text)
+        row.pack_start(text, not vertical, True, 0)
+        row.set_tooltip_text(sub_text)
         if available:
             if state["choices"] == ["0", "1"]:
                 selector = Gtk.Switch(valign=Gtk.Align.CENTER, halign=Gtk.Align.END)
@@ -722,7 +839,7 @@ class Window(Gtk.Window):
                 handler = selector.connect("notify::active", lambda widget, _, n=name:
                     self.request_control(n, "1" if widget.get_active() else "0"))
             elif name == "profile" or len(state["choices"]) <= 4:
-                captions = dict(PROFILE_CHOICES) if name == "profile" else {}
+                captions = dict(profile_choices()) if name == "profile" else {}
                 selector = ChoiceButtons((value, captions.get(value, control_value(name, value)))
                                          for value in state["choices"])
                 selector.set_active_id(state["value"])
@@ -735,7 +852,11 @@ class Window(Gtk.Window):
                 next_value = state["choices"][(state["choices"].index(state["value"]) + 1) % len(state["choices"])]
                 handler = selector.connect("clicked", lambda _, n=name, v=next_value: self.request_control(n, v))
             self.control_handlers.append((selector, handler))
-            row.pack_end(selector, False, False, 0)
+            if vertical:
+                selector.set_hexpand(True)
+                row.pack_start(selector, False, True, 0)
+            else:
+                row.pack_end(selector, False, False, 0)
             self.editors[name] = (selector,)
         return row
 
@@ -794,7 +915,12 @@ class Window(Gtk.Window):
             return False
         self.control_signature = None
         self.set_controls_sensitive(True)
-        self.feedback((LABELS.get(name, name) + "已设为" + control_value(name, value)) if success else "设置失败：" + value)
+        if success:
+            message = tr(control_label(name) + "已设为" + control_value(name, value),
+                         control_label(name) + " set to " + control_value(name, value))
+        else:
+            message = tr("设置失败：", "Setting failed: ") + value
+        self.feedback(message)
         self.poll()
         return False
 
@@ -808,7 +934,8 @@ class Window(Gtk.Window):
 
     def choose_file(self, title, default):
         dialog = Gtk.FileChooserDialog(title=title, parent=self, action=Gtk.FileChooserAction.SAVE)
-        dialog.add_buttons("取消", Gtk.ResponseType.CANCEL, "导出", Gtk.ResponseType.OK)
+        dialog.add_buttons(tr("取消", "Cancel"), Gtk.ResponseType.CANCEL,
+                           tr("导出", "Export"), Gtk.ResponseType.OK)
         dialog.set_current_name(default)
         dialog.set_do_overwrite_confirmation(True)
         response = dialog.run()
@@ -818,24 +945,26 @@ class Window(Gtk.Window):
 
     def export(self, _):
         if self.snapshot is None:
-            self.feedback("尚无可导出的报告")
+            self.feedback(tr("尚无可导出的报告", "No report available to export"))
             return
-        path = self.choose_file("导出硬件报告（.json 或 .html）", "xiaoxin-report.html")
+        path = self.choose_file(tr("导出硬件报告（.json 或 .html）",
+                                   "Export hardware report (.json or .html)"),
+                                "xiaoxin-report.html")
         if path:
             try:
                 export_report(self.snapshot, path)
-                self.feedback("报告已导出：" + path)
+                self.feedback(tr("报告已导出：", "Report exported: ") + path)
             except (OSError, ValueError) as exc:
-                self.feedback("导出失败：" + str(exc))
+                self.feedback(tr("导出失败：", "Export failed: ") + str(exc))
 
     def export_history(self, _):
-        path = self.choose_file("导出电池历史", "xiaoxin-battery.csv")
+        path = self.choose_file(tr("导出电池历史", "Export battery history"), "xiaoxin-battery.csv")
         if path:
             try:
                 self.history.export(path)
-                self.feedback("电池历史已导出：" + path)
+                self.feedback(tr("电池历史已导出：", "Battery history exported: ") + path)
             except (OSError, ValueError) as exc:
-                self.feedback("导出失败：" + str(exc))
+                self.feedback(tr("导出失败：", "Export failed: ") + str(exc))
 
     def finish_smoke(self):
         display = Gdk.Display.get_default()
@@ -861,7 +990,10 @@ def run(smoke_test=False):
     Gdk.set_program_class("fancontroller")
     ok, _ = Gtk.init_check()
     if not ok:
-        raise RuntimeError("无法连接图形会话；请在桌面终端启动，或使用 --status / --json")
+        raise RuntimeError(tr(
+            "无法连接图形会话；请在桌面终端启动，或使用 --status / --json",
+            "Cannot connect to a graphical session; start from a desktop terminal, "
+            "or use --status / --json"))
     provider = Gtk.CssProvider()
     provider.load_from_data(CSS)
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)

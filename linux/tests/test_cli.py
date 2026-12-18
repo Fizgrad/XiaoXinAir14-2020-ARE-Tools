@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from fancontroller import cli
+from fancontroller import cli, i18n
+from fancontroller.i18n import tr
 
 
 class CliTests(unittest.TestCase):
@@ -43,7 +44,7 @@ class CliTests(unittest.TestCase):
         for code in (126, 127):
             self.run.return_value = subprocess.CompletedProcess([], code, "", "")
             with patch.object(Path, "is_file", return_value=True), patch.object(cli.shutil, "which", return_value="/usr/bin/pkexec"):
-                with self.assertRaisesRegex(RuntimeError, "授权"):
+                with self.assertRaisesRegex(RuntimeError, tr("授权", "authorization")):
                     cli.change_control("profile", "balanced")
 
     def test_invalid_helper_response_fails_closed(self):
@@ -78,6 +79,15 @@ class CliTests(unittest.TestCase):
             json_path = Path(directory) / "report.json"
             cli.export_report({"temperature": None}, json_path)
             self.assertEqual(json.loads(json_path.read_text()), {"temperature": None})
+
+    def test_help_is_localized(self):
+        for chinese, expected in ((True, "在终端查看设备状态"),
+                                  (False, "Show device status in the terminal")):
+            with self.subTest(chinese=chinese), patch.object(i18n, "IS_CHINESE", chinese):
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output), self.assertRaises(SystemExit):
+                    cli.main(["--help"])
+                self.assertIn(expected, output.getvalue())
 
     def test_report_rejects_invalid_extension_before_writing(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,3 +1,17 @@
+fancontroller (1.4.4) unstable; urgency=medium
+
+  * Localize the complete GTK 3 interface, dialogs, status messages and
+    error messages in Chinese and English according to the system locale.
+  * Localize CLI help, terminal status, HTML report headings and helper/
+    control error messages while keeping command behavior unchanged.
+  * Show CPU temperature directly in the CPU metric card subtitle and use
+    friendly sensor names such as CPU (Tctl), GPU (edge), NVMe (Composite),
+    Wi-Fi and ACPI in the temperature chart.
+  * Keep the 840x620 default window, Wayland/X11 support, Python 3.10
+    compatibility and dependency-free runtime.
+
+ -- Fizgrad <Fizgrad@users.noreply.github.com>  Sat, 19 Dec 2026 05:10:00 +0800
+
 fancontroller (1.4.3) unstable; urgency=medium
 
   * Show XiaoXin Control Center on English-language desktops and

@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from fancontroller import control_session as client
+from fancontroller.i18n import tr
 
 
 REAL_POPEN = subprocess.Popen
@@ -108,7 +109,7 @@ class ControlSessionTests(unittest.TestCase):
 
     def test_cancelled_authorization_is_not_retried(self):
         self.script = "import sys\nsys.exit(126)\n"
-        with self.assertRaisesRegex(RuntimeError, "授权"):
+        with self.assertRaisesRegex(RuntimeError, tr("授权", "authorization")):
             self.session.set_control("profile", "balanced")
         self.assertEqual(len(self.commands), 1)
         self.assertFalse(self.session.authorized)
@@ -229,7 +230,7 @@ class ControlSessionTests(unittest.TestCase):
             self.assertFalse(worker.is_alive())
         self.assertTrue(errors)
         self.assertFalse(self.session.authorized)
-        with self.assertRaisesRegex(RuntimeError, "关闭"):
+        with self.assertRaisesRegex(RuntimeError, tr("关闭", "closed")):
             self.session.set_control("profile", "balanced")
         self.assertEqual(len(self.commands), 1)
 

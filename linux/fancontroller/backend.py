@@ -15,6 +15,8 @@ import re
 import shutil
 import time
 
+from .i18n import tr
+
 
 class Backend:
     def __init__(self, root: Path | str = "/"):
@@ -30,7 +32,8 @@ class Backend:
         resolved = path.resolve()
         boundary = self._path("/sys") if sysfs else self.root
         if not resolved.is_relative_to(boundary):
-            raise ValueError("Hardware path escapes the trusted filesystem")
+            raise ValueError(tr("硬件路径超出受信任的文件系统范围",
+                                "Hardware path escapes the trusted filesystem"))
         return resolved
 
     def _read(self, path: Path, default: str | None = None) -> str | None:
@@ -66,13 +69,37 @@ class Backend:
                 cpu = line.partition(":")[2].strip()
                 break
         return {
-            "manufacturer": self._read(dmi / "sys_vendor", "Unknown"),
-            "model": self._read(dmi / "product_name", "Unknown"),
-            "bios": self._read(dmi / "bios_version", "Unknown"),
+            "manufacturer": self._read(dmi / "sys_vendor", tr("未知", "Unknown")),
+            "model": self._read(dmi / "product_name", tr("未知", "Unknown")),
+            "bios": self._read(dmi / "bios_version", tr("未知", "Unknown")),
             "os": os_values.get("PRETTY_NAME", "Linux"),
             "kernel": self._read(self._path("/proc/sys/kernel/osrelease"), platform.release()),
-            "cpu": cpu or "Unknown",
+            "cpu": cpu or tr("未知", "Unknown"),
         }
+
+    def _sensor_name(self, driver: str, label: str | None, fallback: str) -> tuple[str, str]:
+        key = driver.casefold()
+        detail = label if label and label != fallback else None
+        if key in ("k10temp", "zenpower", "coretemp", "cpu_thermal", "soc_thermal"):
+            kind = "cpu"
+            title = "CPU"
+        elif key in ("amdgpu", "radeon", "nouveau", "i915", "xe"):
+            kind = "gpu"
+            title = "GPU"
+        elif key.startswith("nvme") or key == "drivetemp":
+            kind = "storage"
+            title = "NVMe"
+        elif key.startswith("iwlwifi") or key in ("ath10k_hwmon", "mt7921"):
+            kind = "wifi"
+            title = "Wi-Fi"
+            detail = None
+        elif key == "acpitz":
+            kind = "acpi"
+            title = "ACPI"
+            detail = None
+        else:
+            return f"{driver} / {label or fallback}", "other"
+        return (f"{title} ({detail})" if detail else title), kind
 
     def metrics(self) -> dict:
         cpu_percent = None
@@ -120,8 +147,9 @@ class Backend:
             for sensor in self._glob(device, "temp*_input"):
                 value = self._number(sensor, 1000)
                 if value is not None and -30 <= value <= 150:
-                    label = self._read(sensor.with_name(sensor.name.replace("_input", "_label")), sensor.stem)
-                    temperatures.append({"name": f"{driver} / {label}", "celsius": round(value, 1)})
+                    sensor_label = sensor.with_name(sensor.name.replace("_input", "_label"))
+                    name, kind = self._sensor_name(driver, self._read(sensor_label), sensor.name)
+                    temperatures.append({"name": name, "celsius": round(value, 1), "kind": kind})
             for sensor in self._glob(device, "fan*_input"):
                 value = self._number(sensor)
                 if value is not None and 0 <= value <= 100000:
@@ -206,7 +234,8 @@ class Backend:
         value = self._read(path) if path else None
         available = bool(path is not None and value is not None and value in choices)
         if not available and not reason:
-            reason = "此设备不支持" if value is None else f"状态未知：{value}"
+            reason = (tr("此设备不支持", "Not supported by this device") if value is None
+                      else tr(f"状态未知：{value}", f"Unknown state: {value}"))
         return {"available": available, "value": value, "choices": choices,
                 "path": str(path.relative_to(self.root)) if path else None,
                 "reason": reason if not available else ""}
@@ -231,7 +260,7 @@ class Backend:
         # fan_mode=133 on the target firmware is outside Linux's documented
         # 0/1/2/4 ABI. Do not interpret arbitrary EC flags as fan commands.
         result["fan_dust"] = {"available": False, "value": None, "choices": [], "path": None,
-                              "reason": "暂不支持"}
+                              "reason": tr("暂不支持", "Not supported yet")}
         return result
 
     def set_control(self, name: str, value: str) -> str:
@@ -242,22 +271,26 @@ class Backend:
         """
         controls = self.controls()
         if name not in controls or not controls[name]["available"]:
-            raise ValueError(f"Control unavailable: {name}")
+            raise ValueError(tr(f"设备设置不可用：{name}", f"Control unavailable: {name}"))
         control = controls[name]
         if not isinstance(value, str) or value not in control["choices"]:
-            raise ValueError(f"Invalid value for {name}: {value!r}")
+            raise ValueError(tr(f"{name} 的取值无效：{value!r}",
+                                f"Invalid value for {name}: {value!r}"))
         path = self._safe(self.root / control["path"], sysfs=True)
         # Resolve once, then refuse a final-component symlink introduced later.
         descriptor = os.open(path, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW)
         try:
             payload = (value + "\n").encode("ascii")
             if os.write(descriptor, payload) != len(payload):
-                raise OSError("Incomplete hardware write; state not confirmed")
+                raise OSError(tr("硬件写入不完整，状态未确认",
+                                 "Incomplete hardware write; state not confirmed"))
         finally:
             os.close(descriptor)
         actual = self._read(path)
         if actual != value:
-            raise OSError(f"Hardware readback mismatch: requested {value!r}, received {actual!r}")
+            raise OSError(tr(
+                f"硬件回读不匹配：请求 {value!r}，实际读取 {actual!r}",
+                f"Hardware readback mismatch: requested {value!r}, received {actual!r}"))
         return actual
 
     def inventory(self) -> list[dict]:
@@ -270,11 +303,14 @@ class Backend:
             product = self._read(device / "device", "?")
             device_class = self._read(device / "class", "?")
             try:
-                driver = (device / "driver").resolve().name if (device / "driver").exists() else "未绑定驱动"
+                driver = ((device / "driver").resolve().name if (device / "driver").exists()
+                          else tr("未绑定驱动", "No driver bound"))
             except (OSError, RuntimeError):
-                driver = "Unknown"
+                driver = tr("未知", "Unknown")
             result.append({"category": "PCI", "name": device.name,
-                           "details": f"Vendor {vendor}, Device {product}, Class {device_class}, {driver}"})
+                           "details": tr(
+                               f"厂商 {vendor}，设备 {product}，类别 {device_class}，{driver}",
+                               f"Vendor {vendor}, Device {product}, Class {device_class}, {driver}")})
         for device in self._glob(self._path("/sys/bus/usb/devices"), "*"):
             vendor, product = self._read(device / "idVendor"), self._read(device / "idProduct")
             if vendor is None or product is None:
@@ -285,24 +321,31 @@ class Backend:
                            "details": f"{device.name} · {vendor}:{product} · {manufacturer}"})
         for device in self._glob(self._path("/sys/class/net"), "*"):
             address = self._read(device / "address", "?")
-            state = self._read(device / "operstate", "Unknown")
-            result.append({"category": "网络", "name": device.name, "details": f"{address} · {state}"})
+            state = self._read(device / "operstate", tr("未知", "Unknown"))
+            result.append({"category": tr("网络", "Network"), "name": device.name,
+                           "details": f"{address} · {state}"})
         for device in self._glob(self._path("/sys/class/block"), "*"):
             if self._read(device / "partition") is not None or device.name.startswith(("loop", "ram")):
                 continue
             sectors = self._number(device / "size")
-            size = f"{sectors * 512 / 1e9:.1f} GB" if sectors is not None else "容量未知"
+            size = (f"{sectors * 512 / 1e9:.1f} GB" if sectors is not None
+                    else tr("容量未知", "Size unknown"))
             model = self._read(device / "device/model", "")
-            result.append({"category": "存储", "name": device.name, "details": f"{model} · {size}"})
+            result.append({"category": tr("存储", "Storage"), "name": device.name,
+                           "details": f"{model} · {size}"})
         for connector in self._glob(self._path("/sys/class/drm"), "card*-*"):
             if self._read(connector / "status") != "connected":
                 continue
             modes = self._read(connector / "modes", "") or ""
-            result.append({"category": "显示器", "name": connector.name, "details": ", ".join(modes.splitlines()[:6])})
+            result.append({"category": tr("显示器", "Display"), "name": connector.name,
+                           "details": ", ".join(modes.splitlines()[:6])})
         for card in self._glob(self._path("/sys/class/sound"), "card[0-9]*"):
-            result.append({"category": "音频", "name": card.name, "details": self._read(card / "id", "Unknown")})
+            result.append({"category": tr("音频", "Audio"), "name": card.name,
+                           "details": self._read(card / "id", tr("未知", "Unknown"))})
         for adapter in self._glob(self._path("/sys/class/bluetooth"), "hci*"):
-            result.append({"category": "蓝牙", "name": adapter.name, "details": self._read(adapter / "address", "已检测到蓝牙适配器")})
+            result.append({"category": tr("蓝牙", "Bluetooth"), "name": adapter.name,
+                           "details": self._read(adapter / "address",
+                                                 tr("已检测到蓝牙适配器", "Bluetooth adapter detected"))})
         self._inventory_cache, self._inventory_at = result, now
         return result
 
@@ -314,25 +357,36 @@ class Backend:
             for battery in batteries:
                 health = battery["health_percent"]
                 result.append({"level": "unknown" if health is None else "warning" if health < 80 else "ok",
-                               "name": f"{battery['name']} 电池容量",
-                               "detail": "暂无容量数据" if health is None else f"满充容量为设计容量的 {health:.1f}%"})
+                               "name": tr(f"{battery['name']} 电池容量",
+                                          f"{battery['name']} battery capacity"),
+                               "detail": (tr("暂无容量数据", "Capacity data unavailable") if health is None
+                                          else tr(f"满充容量为设计容量的 {health:.1f}%",
+                                                  f"Full capacity is {health:.1f}% of design capacity"))})
         else:
-            result.append({"level": "unknown", "name": "电池", "detail": "暂无电池数据"})
+            result.append({"level": "unknown", "name": tr("电池", "Battery"),
+                           "detail": tr("暂无电池数据", "No battery data")})
         if metrics["temperatures"]:
             hottest = max(metrics["temperatures"], key=lambda sensor: sensor["celsius"])
-            result.append({"level": "warning" if hottest["celsius"] >= 90 else "ok", "name": "当前温度",
-                           "detail": f"最高 {hottest['celsius']:.1f} °C · {hottest['name']}"})
+            result.append({"level": "warning" if hottest["celsius"] >= 90 else "ok",
+                           "name": tr("当前温度", "Current temperature"),
+                           "detail": tr(f"最高 {hottest['celsius']:.1f} °C · {hottest['name']}",
+                                        f"Highest {hottest['celsius']:.1f} °C · {hottest['name']}")})
         else:
-            result.append({"level": "unknown", "name": "温度", "detail": "暂无温度数据"})
+            result.append({"level": "unknown", "name": tr("温度", "Temperature"),
+                           "detail": tr("暂无温度数据", "No temperature data")})
         try:
             usage = shutil.disk_usage(self.root)
             available = usage.free / usage.total * 100
-            result.append({"level": "warning" if available < 10 else "ok", "name": "根文件系统空间",
-                           "detail": f"剩余 {usage.free / 1024**3:.1f} GiB ({available:.1f}%)"})
+            result.append({"level": "warning" if available < 10 else "ok",
+                           "name": tr("根文件系统空间", "Root filesystem space"),
+                           "detail": tr(f"剩余 {usage.free / 1024**3:.1f} GiB ({available:.1f}%)",
+                                        f"{usage.free / 1024**3:.1f} GiB free ({available:.1f}%)")})
         except OSError:
-            result.append({"level": "unknown", "name": "根文件系统空间", "detail": "无法读取文件系统容量"})
-        result.append({"level": "unknown", "name": "磁盘 SMART / NVMe 健康",
-                       "detail": "暂无检测数据"})
+            result.append({"level": "unknown", "name": tr("根文件系统空间", "Root filesystem space"),
+                           "detail": tr("无法读取文件系统容量", "Unable to read filesystem capacity")})
+        result.append({"level": "unknown",
+                       "name": tr("磁盘 SMART / NVMe 健康", "Disk SMART / NVMe health"),
+                       "detail": tr("暂无检测数据", "No diagnostic data")})
         return result
 
     def snapshot(self) -> dict:

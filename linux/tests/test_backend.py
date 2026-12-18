@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from fancontroller.backend import Backend
+from fancontroller.i18n import tr
 
 
 class BackendTests(unittest.TestCase):
@@ -66,9 +67,29 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(metrics["memory_total_gib"], 8)
         self.assertEqual(metrics["memory_used_gib"], 6)
         self.assertEqual(metrics["cpu_mhz"], 2500)
-        self.assertEqual(metrics["temperatures"], [{"name": "k10temp / Tctl", "celsius": 45.6}])
+        self.assertEqual(metrics["temperatures"], [
+            {"name": "CPU (Tctl)", "celsius": 45.6, "kind": "cpu"}])
         self.assertEqual(metrics["fans"][0]["rpm"], 2000)
         self.assertEqual(metrics["gpu_percent"], 14)
+
+    def test_common_hwmon_sensors_have_friendly_names_and_kinds(self):
+        sensors = {
+            "hwmon0": ("amdgpu", "temp1", "edge", "44000"),
+            "hwmon1": ("nvme", "temp1", "Composite", "40850"),
+            "hwmon2": ("iwlwifi_1", "temp1", None, "46000"),
+            "hwmon3": ("acpitz", "temp1", None, "44000"),
+            "hwmon4": ("custom_driver", "temp1", "Board", "35000"),
+        }
+        for device, (driver, sensor, label, reading) in sensors.items():
+            self.write(f"/sys/class/hwmon/{device}/name", driver)
+            self.write(f"/sys/class/hwmon/{device}/{sensor}_input", reading)
+            if label is not None:
+                self.write(f"/sys/class/hwmon/{device}/{sensor}_label", label)
+        temperatures = self.backend.metrics()["temperatures"]
+        self.assertEqual(
+            [(item["name"], item["kind"]) for item in temperatures],
+            [("GPU (edge)", "gpu"), ("NVMe (Composite)", "storage"),
+             ("Wi-Fi", "wifi"), ("ACPI", "acpi"), ("custom_driver / Board", "other")])
 
     def test_gpu_missing_zero_full_and_invalid_readings(self):
         self.assertIsNone(self.backend.metrics()["gpu_percent"])
@@ -137,7 +158,8 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(battery["power_w"], 0)
         self.assertEqual(battery["cycles"], 0)
         health = self.backend.health(batteries=[battery])
-        self.assertTrue(any(item["level"] == "unknown" and "电池" in item["name"] for item in health))
+        self.assertTrue(any(item["level"] == "unknown" and tr("电池容量", "battery capacity") in item["name"]
+                            for item in health))
 
     def test_allowlisted_control_write_and_readback(self):
         self.controls()
@@ -199,7 +221,7 @@ class BackendTests(unittest.TestCase):
         self.write("/sys/bus/usb/devices/1-1/idProduct", "5678")
         self.write("/sys/bus/usb/devices/1-1/product", "USB camera")
         devices = self.backend.inventory()
-        storage = [device for device in devices if device["category"] == "存储"]
+        storage = [device for device in devices if device["category"] == tr("存储", "Storage")]
         self.assertEqual(len(storage), 1)
         self.assertIn("512.0 GB", storage[0]["details"])
         self.assertTrue(any(device["name"] == "USB camera" for device in devices))
@@ -218,7 +240,7 @@ class BackendTests(unittest.TestCase):
             return real_read(path, default)
 
         with patch.object(self.backend, "_read", side_effect=read):
-            with self.assertRaisesRegex(OSError, "readback mismatch"):
+            with self.assertRaisesRegex(OSError, tr("回读不匹配", "readback mismatch")):
                 self.backend.set_control("conservation", "1")
         self.assertEqual(reads, 2)
 
@@ -230,7 +252,8 @@ class BackendTests(unittest.TestCase):
     def test_health_does_not_assume_smart_success(self):
         self.battery(energy_full=30000000, energy_full_design=50000000)
         health = self.backend.health()
-        self.assertTrue(any(item["level"] == "warning" and "电池" in item["name"] for item in health))
+        self.assertTrue(any(item["level"] == "warning" and tr("电池容量", "battery capacity") in item["name"]
+                            for item in health))
         self.assertTrue(any(item["level"] == "unknown" and "SMART" in item["name"] for item in health))
 
 

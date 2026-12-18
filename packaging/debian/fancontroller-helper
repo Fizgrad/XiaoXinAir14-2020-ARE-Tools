@@ -9,12 +9,16 @@ sys.dont_write_bytecode = True
 
 def main():
     try:
+        sys.path.insert(0, "/usr/lib/fancontroller")
+        from fancontroller.i18n import tr
+
         if os.geteuid() != 0:
-            raise PermissionError("请通过 pkexec 运行硬件设置助手")
+            raise PermissionError(tr("请通过 pkexec 运行硬件设置助手",
+                                     "Run the hardware settings helper through pkexec"))
         session = sys.argv[1:] == ["--session"]
         if not session and len(sys.argv) != 3:
-            raise ValueError("用法：fancontroller-helper CONTROL VALUE 或 --session")
-        sys.path.insert(0, "/usr/lib/fancontroller")
+            raise ValueError(tr("用法：fancontroller-helper CONTROL VALUE 或 --session",
+                                "Usage: fancontroller-helper CONTROL VALUE or --session"))
         from fancontroller.backend import Backend
 
         if session:

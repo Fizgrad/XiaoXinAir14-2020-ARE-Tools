@@ -8,6 +8,7 @@ gi.require_version("PangoCairo", "1.0")
 gi.require_foreign("cairo")
 from gi.repository import Gtk, Pango, PangoCairo
 
+from .i18n import tr
 from .trends import PercentageHistory, TemperatureHistory, sample_time
 
 
@@ -90,7 +91,7 @@ class HistoryChart(Gtk.Box):
                 self.legend.add(chip)
                 self.legend_labels[name] = (chip, reading)
             reading = self.legend_labels[name][1]
-            reading.set_text("暂无数据" if value is None else f"{value:.1f} {self.unit}")
+            reading.set_text(tr("暂无数据", "No data") if value is None else f"{value:.1f} {self.unit}")
         self.legend.show_all()
         self.canvas.queue_draw()
 
@@ -109,7 +110,7 @@ class HistoryChart(Gtk.Box):
         minimum = math.floor(min([self.minimum] + [p[1] for p in points]) / 20) * 20
         maximum = math.ceil(max([self.maximum] + [p[1] for p in points]) / 20) * 20
         label_width, line_height = self.canvas.create_pango_layout("100").get_pixel_size()
-        end_width, _ = self.canvas.create_pango_layout("现在").get_pixel_size()
+        end_width, _ = self.canvas.create_pango_layout(tr("现在", "Now")).get_pixel_size()
         left, right = label_width + 10, width - max(16, end_width / 2 + 4)
         top, bottom = line_height + 2, height - line_height - 8
         foreground = widget.get_style_context().get_color(Gtk.StateFlags.NORMAL)
@@ -149,7 +150,7 @@ class HistoryChart(Gtk.Box):
             tick_seconds = (300, 0)
         for seconds in tick_seconds:
             position = left + (300 - seconds) / 300 * (right - left)
-            caption = f"−{seconds // 60}m" if seconds else "现在"
+            caption = f"−{seconds // 60}m" if seconds else tr("现在", "Now")
             text(caption, position, bottom + 6, 0.5, 0.62)
         context.save()
         context.rectangle(left, top - 2, right - left, bottom - top + 4)
@@ -180,7 +181,8 @@ class HistoryChart(Gtk.Box):
 
 class TemperatureChart(HistoryChart):
     def __init__(self):
-        super().__init__(TemperatureHistory(), "温度 (°C)", "°C", 20, 100, "暂无温度数据")
+        super().__init__(TemperatureHistory(), tr("温度 (°C)", "Temperature (°C)"), "°C", 20, 100,
+                         tr("暂无温度数据", "No temperature data"))
 
 
 class ResourceChart(Gtk.Box):
@@ -210,7 +212,7 @@ class ResourceChart(Gtk.Box):
         self.heading_row.pack_end(self.value_label, False, False, 0)
         self.pack_start(self.heading_row, False, False, 0)
 
-        self.sub_label = Gtk.Label(label="暂无数据", xalign=0)
+        self.sub_label = Gtk.Label(label=tr("暂无数据", "No data"), xalign=0)
         self.sub_label.get_style_context().add_class("metric-sub")
         self.sub_label.set_ellipsize(Pango.EllipsizeMode.END)
         self.pack_start(self.sub_label, False, False, 0)
@@ -229,7 +231,7 @@ class ResourceChart(Gtk.Box):
         self.history.add(sensors)
         value = self.history.latest().get(self.name)
         self.value_label.set_text("—" if value is None else f"{value:.1f}%")
-        self.value_label.set_tooltip_text("暂无数据" if value is None else None)
+        self.value_label.set_tooltip_text(tr("暂无数据", "No data") if value is None else None)
         self.canvas.queue_draw()
 
     def draw_chart(self, widget, context):
@@ -290,7 +292,7 @@ class ResourceChart(Gtk.Box):
             context.fill()
             context.restore()
         else:
-            layout = widget.create_pango_layout("暂无数据")
+            layout = widget.create_pango_layout(tr("暂无数据", "No data"))
             attrs = Pango.AttrList()
             attrs.insert(Pango.attr_scale_new(0.8))
             layout.set_attributes(attrs)

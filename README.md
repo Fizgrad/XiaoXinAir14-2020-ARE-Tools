@@ -2,20 +2,20 @@
 
 联想小新 Air 14 2020 锐龙版（81YN）的硬件管理工具。
 
-- **Debian / Linux：1.4.3**，原生 Python 3 + GTK 3，支持 **Wayland 和 X11**。
+- **Debian / Linux：1.4.4**，原生 Python 3 + GTK 3，支持 **Wayland 和 X11**。
 - **Windows：1.3.3**，原有 WPF 版本保留。
 
 ## Debian 13 安装
 
-从 [Linux Releases](https://github.com/Fizgrad/XiaoXinAir14-2020-ARE-Tools/releases/tag/linux-v1.4.3) 下载 `fancontroller_1.4.3_all.deb` 和 `SHA256SUMS`，在下载目录运行：
+从 [Linux Releases](https://github.com/Fizgrad/XiaoXinAir14-2020-ARE-Tools/releases/tag/linux-v1.4.4) 下载 `fancontroller_1.4.4_all.deb` 和 `SHA256SUMS`，在下载目录运行：
 
 ```sh
 sha256sum -c SHA256SUMS
-sudo apt install ./fancontroller_1.4.3_all.deb
+sudo apt install ./fancontroller_1.4.4_all.deb
 fancontroller
 ```
 
-也可以从应用菜单启动 **小新控制中心**（XiaoXin Control Center）。应用名称跟随系统语言：中文环境显示“小新控制中心”，英文及其他语言环境显示“XiaoXin Control Center”。依赖由 APT 安装，不需要 .NET、Wine、pip 或额外的内核驱动。软件包使用 `Architecture: all`（Python 代码）；设备控制仍取决于 Lenovo 固件和内核接口。
+也可以从应用菜单启动 **小新控制中心**（XiaoXin Control Center）。界面语言跟随系统语言：中文环境完整显示中文（窗口标题、导航、按钮、图表、对话框、运行状态、错误提示以及 CLI 帮助和输出），英文及其他语言环境完整显示英文。应用菜单名称同样本地化：中文环境显示“小新控制中心”，英文环境显示“XiaoXin Control Center”。依赖由 APT 安装，不需要 .NET、Wine、pip 或额外的内核驱动。软件包使用 `Architecture: all`（Python 代码）；设备控制仍取决于 Lenovo 固件和内核接口。
 
 适配基线为 Debian 13、Linux 6.12、LENOVO 81YN、BIOS `DTCN27WW(V1.13)`。程序按实际内核接口探测能力；其他硬件可读取通用监控信息，但不保证具有联想设备控制功能。
 
@@ -24,7 +24,7 @@ fancontroller
 | 功能 | Debian / Linux 版本 |
 |---|---|
 | 原生桌面 | GTK 3，支持原生 Wayland 和 X11；关闭窗口即退出，无托盘依赖。 |
-| 实时监控 | 每 2 秒读取 CPU 利用率与频率、内存、GPU 利用率、温度和风扇转速；CPU、内存和 GPU 以并排指标卡片显示最近 5 分钟的迷你趋势，下方为多传感器温度曲线与风扇转速。内核未提供的数据明确显示为暂无数据。CPU 利用率需要两个采样点。 |
+| 实时监控 | 每 2 秒读取 CPU 利用率与频率、内存、GPU 利用率、温度和风扇转速；CPU、内存和 GPU 以并排指标卡片显示最近 5 分钟的迷你趋势，下方为多传感器温度曲线与风扇转速。CPU 指标卡直接显示 CPU 温度与频率（如 `68.4 °C · 1614 MHz`），温度图例使用友好传感器名称（如 `CPU (Tctl)`、`GPU (edge)`、`NVMe (Composite)`、`Wi-Fi`、`ACPI`），即使 CPU 温度在其他页也清晰可见。内核未提供的数据明确显示为暂无数据。CPU 利用率需要两个采样点。 |
 | 散热模式 | 通过节能、均衡、性能三个按钮直接选择模式；使用 `platform_profile` 应用设置并读取内核状态确认结果。 |
 | 电池 | 电量、功率、容量、健康度、循环次数、养护充电；可选记录最近 30 天的电池 CSV 并导出。睡眠期间不采样，不推测睡眠放电。 |
 | 设备设置 | 点击开关或按钮直接设置 Fn 锁、USB 持续供电、键盘背光；使用 `ideapad_laptop` 和 LED 接口。不提供 Windows 独立 AC / 电池 USB 开关或背光闲置策略。 |
@@ -49,7 +49,7 @@ fancontroller --set profile balanced
 fancontroller --set conservation 1
 ```
 
-支持的设置名为 `profile`、`conservation`、`usb_charging`、`fn_lock` 和 `keyboard_backlight`；有效值可在 `--json` 的 `controls.*.choices` 中查看。命令行状态和报告导出也适用于没有图形桌面的环境；每次命令行修改单独请求 Polkit 授权，不复用 GUI 授权会话。
+支持的设置名为 `profile`、`conservation`、`usb_charging`、`fn_lock` 和 `keyboard_backlight`；有效值可在 `--json` 的 `controls.*.choices` 中查看。命令行帮助、状态输出、错误提示及 HTML 报告标题也会跟随系统语言显示中文或英文。命令行状态和报告导出也适用于没有图形桌面的环境；每次命令行修改单独请求 Polkit 授权，不复用 GUI 授权会话。
 
 源码运行（需要 `python3-gi`、`python3-cairo`、`python3-gi-cairo`、`gir1.2-gtk-3.0`；源码模式读取可用，设备修改需要先安装软件包）：
 
@@ -66,9 +66,9 @@ PYTHONPATH=linux /usr/bin/python3 -m unittest discover -s linux/tests -v
 sh tools/build-deb.sh
 ```
 
-构建需要 Python 3、`dpkg-deb`、`xz-utils`、Git 和基本命令行工具，无需 root 或网络。输出位于 `dist/fancontroller_1.4.3_all.deb` 和 `dist/SHA256SUMS`。构建使用 `SOURCE_DATE_EPOCH`（默认最后一次 Git 提交时间）；从无 Git 元数据的源码压缩包构建时，需显式设置此变量。相同源码及构建环境可复现字节相同的软件包。
+构建需要 Python 3、`dpkg-deb`、`xz-utils`、Git 和基本命令行工具，无需 root 或网络。输出位于 `dist/fancontroller_1.4.4_all.deb` 和 `dist/SHA256SUMS`。构建使用 `SOURCE_DATE_EPOCH`（默认最后一次 Git 提交时间）；从无 Git 元数据的源码压缩包构建时，需显式设置此变量。相同源码及构建环境可复现字节相同的软件包。
 
-`.github/workflows/debian.yml` 在 Debian 13 容器运行单元测试、重复构建校验、安装校验和 Weston 无头 **Wayland** 窗口测试。推送 `linux-v1.4.3` 标签后自动创建 Linux Release 并上传 `.deb` 和校验文件；Linux 标签与原有 Windows `v*` 标签分开。
+`.github/workflows/debian.yml` 在 Debian 13 容器运行单元测试、重复构建校验、安装校验和 Weston 无头 **Wayland** 窗口测试。推送 `linux-v1.4.4` 标签后自动创建 Linux Release 并上传 `.deb` 和校验文件；Linux 标签与原有 Windows `v*` 标签分开。
 
 Linux 接口依据：[ideapad-laptop ABI](https://github.com/torvalds/linux/blob/v6.12/Documentation/ABI/testing/sysfs-platform-ideapad-laptop)、[platform_profile ABI](https://github.com/torvalds/linux/blob/v6.12/Documentation/ABI/testing/sysfs-platform_profile)、[GTK Wayland 支持](https://docs.gtk.org/gtk3/wayland.html)。
 

@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import time
 
-from . import APP_NAME_EN, APP_NAME_ZH
+from .i18n import tr
 
 
 PROFILES = ("low-power", "balanced", "performance")
@@ -32,7 +32,7 @@ class Settings:
             if self.path.exists():
                 saved = json.loads(self.path.read_text())
                 if not isinstance(saved, dict):
-                    raise ValueError("配置必须是 JSON 对象")
+                    raise ValueError(tr("配置必须是 JSON 对象", "Configuration must be a JSON object"))
                 for key in ("automation", "record_battery"):
                     if type(saved.get(key)) is bool:
                         self.values[key] = saved[key]
@@ -45,7 +45,8 @@ class Settings:
                         and isinstance(r.get("process"), str) and r["process"]
                         and r.get("profile") in PROFILES]
         except (OSError, ValueError) as exc:
-            self.error = f"配置读取失败，使用默认配置：{exc}"
+            self.error = tr(f"配置读取失败，使用默认配置：{exc}",
+                            f"Failed to read configuration; using defaults: {exc}")
 
     def save(self):
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -67,13 +68,14 @@ class Automation:
         self.observed = None
         self.pause_until = 0
         self.failed = False
-        self.status = "自动场景未启用"
+        self.status = tr("自动场景未启用", "Automatic profiles disabled")
 
     def pause(self, now=None):
         now = time.monotonic() if now is None else now
         self.pause_until = now + 600
         self.candidate = None
-        self.status = "手动优先，自动切换暂停 10 分钟"
+        self.status = tr("手动优先，自动切换暂停 10 分钟",
+                         "Manual override: automatic switching paused for 10 minutes")
 
     def resume(self):
         self.pause_until = 0
@@ -86,35 +88,39 @@ class Automation:
         if not settings["automation"]:
             self.observed = current
             self.candidate = None
-            self.status = "自动场景未启用"
+            self.status = tr("自动场景未启用", "Automatic profiles disabled")
             return None
         if current not in PROFILES:
             self.candidate = None
-            self.status = "等待有效的散热模式"
+            self.status = tr("等待有效的散热模式", "Waiting for a valid thermal profile")
             return None
         if self.observed is not None and current != self.observed:
             self.pause(now)
         self.observed = current
         if now < self.pause_until:
-            self.status = "手动优先，自动切换暂停中"
+            self.status = tr("手动优先，自动切换暂停中",
+                             "Manual override: automatic switching paused")
             return None
         if self.failed:
-            self.status = "上次切换未完成，请点击「恢复自动切换」重试"
+            self.status = tr("上次切换未完成，请点击「恢复自动切换」重试",
+                             "Previous switch did not complete; click \"Resume Auto Switching\" to retry")
             return None
         if settings["applications"] and processes is None:
             self.candidate = None
-            self.status = "进程列表不可读，保留当前模式"
+            self.status = tr("进程列表不可读，保留当前模式",
+                             "Process list unavailable; keeping current profile")
             return None
         rule = next((r for r in settings["applications"] if r["process"] in (processes or set())), None)
         if rule:
             desired = rule["profile"]
-            reason = "应用：" + rule["process"]
+            reason = tr("应用：" + rule["process"], "App: " + rule["process"])
         elif online is not None:
             desired = settings["ac_profile"] if online else settings["battery_profile"]
-            reason = "接通电源" if online else "使用电池"
+            reason = tr("接通电源", "AC power") if online else tr("使用电池", "On battery")
         else:
             self.candidate = None
-            self.status = "电源状态未知，保留当前模式"
+            self.status = tr("电源状态未知，保留当前模式",
+                             "Power state unknown; keeping current profile")
             return None
         if current == desired:
             self.candidate = None
@@ -122,7 +128,7 @@ class Automation:
             return None
         if desired != self.candidate:
             self.candidate, self.since = desired, now
-        self.status = "等待切换：" + reason
+        self.status = tr("等待切换：" + reason, "Waiting to switch: " + reason)
         if now - self.since < 3 or now - self.last_attempt < 30:
             return None
         self.last_attempt = now
@@ -133,7 +139,7 @@ class Automation:
         if success:
             self.observed = value
             self.candidate = None
-            self.status = "已自动切换：" + value
+            self.status = tr("已自动切换：" + value, "Automatically switched: " + value)
 
 
 def process_names(proc=Path("/proc")):
@@ -189,7 +195,8 @@ class BatteryHistory:
         files = sorted(self.directory.glob("battery-????-??-??.csv"))
         if destination.resolve().is_relative_to(self.directory.resolve()) or any(
                 destination.exists() and f.samefile(destination) for f in files):
-            raise ValueError("请选择历史记录目录以外的导出文件")
+            raise ValueError(tr("请选择历史记录目录以外的导出文件",
+                                "Choose an export file outside the history directory"))
         # Build before opening destination, including when a source is unreadable.
         buffer = io.StringIO(newline="")
         writer = csv.DictWriter(buffer, fieldnames=HISTORY_FIELDS)
@@ -209,8 +216,11 @@ def set_autostart(enabled):
     path = autostart_path()
     if enabled:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"[Desktop Entry]\nType=Application\nName={APP_NAME_EN}\n"
-                        f"Name[zh_CN]={APP_NAME_ZH}\n"
+        path.write_text(f"[Desktop Entry]\nType=Application\n"
+                        f"Name=XiaoXin Control Center\n"
+                        f"Name[zh]=小新控制中心\n"
+                        f"Name[zh_CN]=小新控制中心\n"
+                        f"Name[zh_TW]=小新控制中心\n"
                         "Exec=/usr/bin/fancontroller\nIcon=fancontroller\nTerminal=false\n")
     else:
         path.unlink(missing_ok=True)

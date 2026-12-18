@@ -2,9 +2,13 @@
 Version=1.0
 Type=Application
 Name=XiaoXin Control Center
+Name[zh]=小新控制中心
 Name[zh_CN]=小新控制中心
+Name[zh_TW]=小新控制中心
 Comment=Monitor hardware and manage supported Lenovo laptop settings
+Comment[zh]=监控硬件并管理联想笔记本设置
 Comment[zh_CN]=监控硬件并管理联想笔记本设置
+Comment[zh_TW]=监控硬件并管理联想笔记本设置
 Exec=fancontroller
 TryExec=fancontroller
 Icon=fancontroller
