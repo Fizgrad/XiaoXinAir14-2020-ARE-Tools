@@ -1,3 +1,13 @@
+fancontroller (1.4.1) unstable; urgency=medium
+
+  * Redesign the GTK 3 dashboard with compact resource metric cards,
+    battery summary and recent activity cards.
+  * Reorganize device controls, hardware inventory, health checks and
+    settings into clearer cards with consistent headerbar controls.
+  * Remove always-selectable labels that caused theme selection highlights.
+
+ -- Fizgrad <Fizgrad@users.noreply.github.com>  Sat, 19 Dec 2026 04:06:00 +0800
+
 fancontroller (1.4.0) unstable; urgency=medium
 
   * Add a native GTK 3 application with Wayland and X11 support.

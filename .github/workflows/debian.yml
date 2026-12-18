@@ -48,7 +48,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          test "$RELEASE_TAG" = "linux-v1.4.0"
+          test "$RELEASE_TAG" = "linux-v1.4.1"
       - name: Build reproducible package
         run: |
           sh tools/build-deb.sh
@@ -57,7 +57,7 @@ jobs:
           cmp /tmp/expected-checksums dist/SHA256SUMS
       - name: Verify installed command
         run: |
-          dpkg -i dist/fancontroller_1.4.0_all.deb
+          dpkg -i dist/fancontroller_1.4.1_all.deb
           fancontroller --help
           fancontroller --json > /tmp/fancontroller-status.json
           python3 -c 'import json; data=json.load(open("/tmp/fancontroller-status.json")); assert "identity" in data and "controls" in data'
@@ -105,20 +105,21 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
-          name: XiaoXin Control Center 1.4.0 for Debian
+          name: XiaoXin Control Center 1.4.1 for Debian
           body: |
-            小新控制中心 1.4.0：面向 Debian 13 的原生 GTK 3 硬件管理工具，支持 Wayland 和 X11。
+            小新控制中心 1.4.1：面向 Debian 13 的原生 GTK 3 硬件管理工具，支持 Wayland 和 X11。
 
-            - CPU、内存、GPU 和温度的最近 5 分钟曲线。
+            - 紧凑仪表盘：CPU、内存、GPU 最近 5 分钟趋势与多传感器温度曲线。
             - 内核支持的散热模式、养护充电、Fn 锁、USB 供电与键盘背光控制。
             - GUI 每次运行首次修改硬件时授权一次，关闭程序即结束授权会话。
             - 硬件清单、健康信息、报告导出与可选电池历史记录。
+            - 重排设备控制、硬件健康与设置页面，统一顶栏控件尺寸。
 
-            下载 `fancontroller_1.4.0_all.deb` 和 `SHA256SUMS`，在下载目录执行：
+            下载 `fancontroller_1.4.1_all.deb` 和 `SHA256SUMS`，在下载目录执行：
 
             ```sh
             sha256sum -c SHA256SUMS
-            sudo apt install ./fancontroller_1.4.0_all.deb
+            sudo apt install ./fancontroller_1.4.1_all.deb
             fancontroller
             ```
 
