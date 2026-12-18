@@ -2,16 +2,16 @@
 
 联想小新 Air 14 2020 锐龙版（81YN）的硬件管理工具。
 
-- **Debian / Linux：1.4.1**，原生 Python 3 + GTK 3，支持 **Wayland 和 X11**。
+- **Debian / Linux：1.4.2**，原生 Python 3 + GTK 3，支持 **Wayland 和 X11**。
 - **Windows：1.3.3**，原有 WPF 版本保留。
 
 ## Debian 13 安装
 
-从 [Linux Releases](https://github.com/Fizgrad/XiaoXinAir14-2020-ARE-Tools/releases/tag/linux-v1.4.1) 下载 `fancontroller_1.4.1_all.deb` 和 `SHA256SUMS`，在下载目录运行：
+从 [Linux Releases](https://github.com/Fizgrad/XiaoXinAir14-2020-ARE-Tools/releases/tag/linux-v1.4.2) 下载 `fancontroller_1.4.2_all.deb` 和 `SHA256SUMS`，在下载目录运行：
 
 ```sh
 sha256sum -c SHA256SUMS
-sudo apt install ./fancontroller_1.4.1_all.deb
+sudo apt install ./fancontroller_1.4.2_all.deb
 fancontroller
 ```
 
@@ -66,9 +66,9 @@ PYTHONPATH=linux /usr/bin/python3 -m unittest discover -s linux/tests -v
 sh tools/build-deb.sh
 ```
 
-构建需要 Python 3、`dpkg-deb`、`xz-utils`、Git 和基本命令行工具，无需 root 或网络。输出位于 `dist/fancontroller_1.4.1_all.deb` 和 `dist/SHA256SUMS`。构建使用 `SOURCE_DATE_EPOCH`（默认最后一次 Git 提交时间）；从无 Git 元数据的源码压缩包构建时，需显式设置此变量。相同源码及构建环境可复现字节相同的软件包。
+构建需要 Python 3、`dpkg-deb`、`xz-utils`、Git 和基本命令行工具，无需 root 或网络。输出位于 `dist/fancontroller_1.4.2_all.deb` 和 `dist/SHA256SUMS`。构建使用 `SOURCE_DATE_EPOCH`（默认最后一次 Git 提交时间）；从无 Git 元数据的源码压缩包构建时，需显式设置此变量。相同源码及构建环境可复现字节相同的软件包。
 
-`.github/workflows/debian.yml` 在 Debian 13 容器运行单元测试、重复构建校验、安装校验和 Weston 无头 **Wayland** 窗口测试。推送 `linux-v1.4.1` 标签后自动创建 Linux Release 并上传 `.deb` 和校验文件；Linux 标签与原有 Windows `v*` 标签分开。
+`.github/workflows/debian.yml` 在 Debian 13 容器运行单元测试、重复构建校验、安装校验和 Weston 无头 **Wayland** 窗口测试。推送 `linux-v1.4.2` 标签后自动创建 Linux Release 并上传 `.deb` 和校验文件；Linux 标签与原有 Windows `v*` 标签分开。
 
 Linux 接口依据：[ideapad-laptop ABI](https://github.com/torvalds/linux/blob/v6.12/Documentation/ABI/testing/sysfs-platform-ideapad-laptop)、[platform_profile ABI](https://github.com/torvalds/linux/blob/v6.12/Documentation/ABI/testing/sysfs-platform_profile)、[GTK Wayland 支持](https://docs.gtk.org/gtk3/wayland.html)。
 
