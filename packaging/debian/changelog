@@ -1,3 +1,12 @@
+fancontroller (1.4.3) unstable; urgency=medium
+
+  * Show XiaoXin Control Center on English-language desktops and
+    小新控制中心 on Chinese-language desktops in window titles, CLI
+    output, desktop entries and autostart entries.
+  * Keep the Python 3.10 requirement and Ubuntu 22.04 compatibility.
+
+ -- Fizgrad <Fizgrad@users.noreply.github.com>  Sat, 19 Dec 2026 04:35:00 +0800
+
 fancontroller (1.4.2) unstable; urgency=medium
 
   * Lower the Python requirement to 3.10 for Ubuntu 22.04 compatibility.

@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from fancontroller.state import Automation, BatteryHistory, Settings, process_names
+from fancontroller.state import (Automation, BatteryHistory, Settings, process_names,
+                                 set_autostart)
 
 
 class StateTests(unittest.TestCase):
@@ -15,6 +16,16 @@ class StateTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.settings = dict(automation=True, ac_profile="performance", battery_profile="low-power", applications=[])
+
+    def test_autostart_entry_has_localized_names(self):
+        path = self.root / "autostart/fancontroller.desktop"
+        with patch("fancontroller.state.autostart_path", return_value=path):
+            set_autostart(True)
+            content = path.read_text()
+            self.assertIn("Name=XiaoXin Control Center\n", content)
+            self.assertIn("Name[zh_CN]=小新控制中心\n", content)
+            set_autostart(False)
+        self.assertFalse(path.exists())
 
     def test_corrupt_settings_use_defaults_without_writing(self):
         for content in ("not json", "[]", "null"):

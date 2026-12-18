@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import time
 
-from . import APP_NAME
+from . import APP_NAME_EN, APP_NAME_ZH
 
 
 PROFILES = ("low-power", "balanced", "performance")
@@ -209,7 +209,8 @@ def set_autostart(enabled):
     path = autostart_path()
     if enabled:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"[Desktop Entry]\nType=Application\nName={APP_NAME}\n"
+        path.write_text(f"[Desktop Entry]\nType=Application\nName={APP_NAME_EN}\n"
+                        f"Name[zh_CN]={APP_NAME_ZH}\n"
                         "Exec=/usr/bin/fancontroller\nIcon=fancontroller\nTerminal=false\n")
     else:
         path.unlink(missing_ok=True)
