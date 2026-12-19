@@ -148,6 +148,9 @@ class BackendTests(unittest.TestCase):
         self.assertIsNone(battery["percent"])
         self.assertIsNone(battery["cycles"])
         self.assertIsNone(battery["power_w"])
+        self.assertIsNone(battery["voltage_v"])
+        self.assertIsNone(battery["technology"])
+        self.assertIsNone(battery["temperature_c"])
 
     def test_zero_full_capacity_is_unknown_but_zero_power_and_cycles_are_valid(self):
         self.battery(energy_now=0, energy_full=0, energy_full_design=50000000,
@@ -211,6 +214,158 @@ class BackendTests(unittest.TestCase):
         link.symlink_to(target.parent)
         self.assertEqual(self.backend.set_control("fn_lock", "0"), "0")
         self.assertEqual(target.read_text(), "0\n")
+
+    def test_metrics_include_cpu_clocks_load_gpu_memory_and_swap(self):
+        self.write("/proc/cpuinfo",
+                   "model name : Test Ryzen\nprocessor : 0\ncpu MHz : 2000.0\n"
+                   "processor : 1\ncpu MHz : 3000.0")
+        self.write("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", "schedutil")
+        self.write("/sys/devices/system/cpu/cpu0/cpufreq/scaling_driver", "acpi-cpufreq")
+        self.write("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_min_freq", 1400000)
+        self.write("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", 2100000)
+        self.write("/proc/loadavg", "0.25 0.50 0.75 1/100 1234")
+        self.write("/proc/meminfo",
+                   "MemTotal: 8388608 kB\nMemAvailable: 2097152 kB\n"
+                   "SwapTotal: 2097152 kB\nSwapFree: 1572864 kB")
+        self.write("/sys/class/hwmon/hwmon0/name", "amdgpu")
+        self.write("/sys/class/hwmon/hwmon0/temp1_label", "edge")
+        self.write("/sys/class/hwmon/hwmon0/temp1_input", 48000)
+        self.write("/sys/class/hwmon/hwmon0/power1_input", 21000000)
+        self.write("/sys/class/drm/card1/device/gpu_busy_percent", 14)
+        self.write("/sys/class/drm/card1/device/mem_info_vram_total", 268435456)
+        self.write("/sys/class/drm/card1/device/mem_info_vram_used", 256675840)
+        self.write("/sys/class/drm/card1/device/mem_info_gtt_total", 8182898688)
+        self.write("/sys/class/drm/card1/device/mem_info_gtt_used", 1219878912)
+        self.write("/sys/class/drm/card1/device/pp_dpm_sclk",
+                   "0: 200Mhz \n1: 1500Mhz *\n2: 2100Mhz ")
+        self.write("/sys/class/drm/card1/device/pp_dpm_mclk",
+                   "0: 400Mhz \n1: 1333Mhz *")
+        driver = self.root / "sys/bus/pci/drivers/amdgpu"
+        driver.mkdir(parents=True)
+        (self.root / "sys/class/drm/card1/device/driver").symlink_to(driver)
+
+        metrics = self.backend.metrics()
+        self.assertEqual(metrics["cpu_model"], "Test Ryzen")
+        self.assertEqual(metrics["cpu_mhz"], 2500)
+        self.assertEqual(metrics["cpu_governor"], "schedutil")
+        self.assertEqual(metrics["cpu_scaling_driver"], "acpi-cpufreq")
+        self.assertEqual(metrics["cpu_min_mhz"], 1400)
+        self.assertEqual(metrics["cpu_max_mhz"], 2100)
+        self.assertEqual(metrics["cpu_load"], [0.25, 0.5, 0.75])
+        self.assertEqual(metrics["memory_percent"], 75)
+        self.assertEqual(metrics["swap_total_gib"], 2)
+        self.assertEqual(metrics["swap_used_gib"], 0.5)
+        self.assertEqual(metrics["swap_percent"], 25)
+        self.assertEqual(metrics["gpu_driver"], "amdgpu")
+        self.assertEqual(metrics["gpu_temp_celsius"], 48.0)
+        self.assertEqual(metrics["gpu_power_w"], 21.0)
+        self.assertEqual(metrics["gpu_vram_used_gib"], 0.24)
+        self.assertEqual(metrics["gpu_vram_total_gib"], 0.25)
+        self.assertEqual(metrics["gpu_gtt_used_gib"], 1.14)
+        self.assertEqual(metrics["gpu_gtt_total_gib"], 7.62)
+        self.assertEqual(metrics["gpu_sclk_mhz"], 1500)
+        self.assertEqual(metrics["gpu_mclk_mhz"], 1333)
+
+    def test_battery_reports_voltage_technology_and_temperature(self):
+        self.battery(voltage_now=12953000, technology="Li-ion", temp=315)
+        battery = self.backend.batteries()[0]
+        self.assertEqual(battery["voltage_v"], 12.95)
+        self.assertEqual(battery["technology"], "Li-ion")
+        self.assertEqual(battery["temperature_c"], 31.5)
+
+        self.battery(temp=12345)
+        self.assertIsNone(self.backend.batteries()[0]["temperature_c"])
+
+    def test_inventory_enriches_status_network_nvme_and_usb(self):
+        self.write("/proc/cpuinfo", "model name : Test CPU\ncpu MHz : 2000\n")
+        self.write("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", "schedutil")
+        self.write("/sys/devices/system/cpu/cpu0/cpufreq/scaling_driver", "acpi-cpufreq")
+        self.write("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_min_freq", 1400000)
+        self.write("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", 2100000)
+        self.write("/proc/loadavg", "0.10 0.20 0.30 1/100 1234")
+        self.write("/sys/class/hwmon/hwmon0/name", "amdgpu")
+        self.write("/sys/class/hwmon/hwmon0/temp1_input", 48000)
+        self.write("/sys/class/hwmon/hwmon0/power1_input", 21000000)
+        self.write("/sys/class/drm/card0/device/gpu_busy_percent", 14)
+        self.write("/sys/class/drm/card0/device/mem_info_vram_total", 268435456)
+        self.write("/sys/class/drm/card0/device/mem_info_vram_used", 256675840)
+        self.write("/sys/class/drm/card0/device/pp_dpm_sclk", "0: 1500Mhz *")
+        gpu_driver = self.root / "sys/bus/pci/drivers/amdgpu"
+        gpu_driver.mkdir(parents=True)
+        (self.root / "sys/class/drm/card0/device/driver").symlink_to(gpu_driver)
+
+        self.write("/sys/class/net/wlo1/address", "30:05:05:47:f6:58")
+        self.write("/sys/class/net/wlo1/operstate", "up")
+        self.write("/sys/class/net/wlo1/speed", 1000)
+        net_driver = self.root / "sys/bus/pci/drivers/iwlwifi"
+        net_driver.mkdir(parents=True)
+        net_device = self.root / "sys/class/net/wlo1/device"
+        net_device.mkdir(parents=True, exist_ok=True)
+        (net_device / "driver").symlink_to(net_driver)
+        self.write("/proc/net/wireless",
+                   "Inter-| sta-|   Quality        |\n"
+                   " face | tus | link level noise |\n"
+                   "  wlo1: 0000   68.  -42.  -256        0\n")
+
+        self.write("/sys/class/block/nvme0n1/size", 1000000000)
+        self.write("/sys/class/block/nvme0n1/device/model", "Example NVMe")
+        self.write("/sys/class/block/nvme0n1/device/firmware_rev", "1.2.3")
+        self.write("/sys/class/block/nvme0n1/device/state", "live")
+        self.write("/sys/class/block/nvme0n1/device/transport", "pcie")
+        self.write("/sys/class/block/nvme0n1/device/hwmon0/temp1_input", 45900)
+        self.write("/sys/class/block/nvme0n1/device/device/current_link_speed", "8.0 GT/s PCIe")
+        self.write("/sys/class/block/nvme0n1/device/device/current_link_width", 4)
+
+        self.write("/sys/bus/usb/devices/1-1/idVendor", "1234")
+        self.write("/sys/bus/usb/devices/1-1/idProduct", "5678")
+        self.write("/sys/bus/usb/devices/1-1/product", "USB camera")
+        self.write("/sys/bus/usb/devices/1-1/manufacturer", "Example")
+        self.write("/sys/bus/usb/devices/1-1/version", " 2.01")
+        self.write("/sys/bus/usb/devices/1-1/speed", 480)
+        usb_driver = self.root / "sys/bus/usb/drivers/uvcvideo"
+        usb_driver.mkdir(parents=True)
+        interface = self.root / "sys/bus/usb/devices/1-1:1.0"
+        interface.mkdir(parents=True)
+        (interface / "driver").symlink_to(usb_driver)
+
+        devices = self.backend.inventory()
+        details = {(item["category"], item["name"]): item["details"] for item in devices}
+        cpu = details[(tr("处理器", "CPU"), "CPU")]
+        self.assertIn("Test CPU", cpu)
+        self.assertIn(tr("调频策略：schedutil", "Governor: schedutil"), cpu)
+        self.assertIn("1400–2100 MHz", cpu)
+        self.assertIn(tr("驱动：acpi-cpufreq", "Driver: acpi-cpufreq"), cpu)
+        self.assertIn(tr("负载：0.10 / 0.20 / 0.30", "Load: 0.10 / 0.20 / 0.30"), cpu)
+
+        gpu = details[(tr("显卡", "GPU"), "amdgpu")]
+        self.assertIn("48.0 °C", gpu)
+        self.assertIn("21.0 W", gpu)
+        self.assertIn(tr("显存 0.24 / 0.25 GiB", "VRAM 0.24 / 0.25 GiB"), gpu)
+        self.assertIn(tr("核心 1500 MHz", "Core 1500 MHz"), gpu)
+
+        network = details[(tr("网络", "Network"), "wlo1")]
+        self.assertIn("30:05:05:47:f6:58", network)
+        self.assertIn(tr("已连接", "up"), network)
+        self.assertIn(tr("速率 1 Gbps", "Link 1 Gbps"), network)
+        self.assertIn(tr("信号 -42 dBm (97%)", "Signal -42 dBm (97%)"), network)
+        self.assertIn(tr("驱动：iwlwifi", "Driver: iwlwifi"), network)
+
+        storage = details[(tr("存储", "Storage"), "nvme0n1")]
+        self.assertIn("Example NVMe", storage)
+        self.assertIn("512.0 GB", storage)
+        self.assertIn(tr("固件：1.2.3", "Firmware: 1.2.3"), storage)
+        self.assertIn(tr("状态：在线", "State: live"), storage)
+        self.assertIn(tr("接口 PCIe", "Transport PCIe"), storage)
+        self.assertIn(tr("温度 45.9 °C", "Temp 45.9 °C"), storage)
+        self.assertIn("8.0 GT/s x4", storage)
+
+        usb = details[("USB", "USB camera")]
+        self.assertIn("1-1", usb)
+        self.assertIn("1234:5678", usb)
+        self.assertIn("Example", usb)
+        self.assertIn("USB 2.01", usb)
+        self.assertIn("480 Mbps", usb)
+        self.assertIn(tr("驱动：uvcvideo", "Driver: uvcvideo"), usb)
 
     def test_inventory_detects_disk_and_not_partitions(self):
         self.write("/sys/class/block/nvme0n1/size", 1000000000)

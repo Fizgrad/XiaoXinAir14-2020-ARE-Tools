@@ -138,7 +138,125 @@ def cpu_summary(metrics):
         parts.append(f"{cpu_temp:.1f} °C")
     if metrics.get("cpu_mhz") is not None:
         parts.append(number(metrics.get("cpu_mhz"), " MHz", 0))
+    if metrics.get("cpu_governor"):
+        parts.append(str(metrics["cpu_governor"]))
     return " · ".join(parts) if parts else tr("暂无数据", "No data")
+
+
+def cpu_detail(metrics):
+    parts = []
+    if metrics.get("cpu_model"):
+        parts.append(str(metrics["cpu_model"]))
+    if metrics.get("cpu_governor"):
+        parts.append(tr(f"调频策略：{metrics['cpu_governor']}",
+                        f"Governor: {metrics['cpu_governor']}"))
+    min_mhz, max_mhz = metrics.get("cpu_min_mhz"), metrics.get("cpu_max_mhz")
+    if min_mhz is not None and max_mhz is not None:
+        parts.append(f"{min_mhz:.0f}–{max_mhz:.0f} MHz")
+    elif min_mhz is not None or max_mhz is not None:
+        parts.append(f"{min_mhz if min_mhz is not None else max_mhz:.0f} MHz")
+    if metrics.get("cpu_scaling_driver"):
+        parts.append(tr(f"驱动：{metrics['cpu_scaling_driver']}",
+                        f"Driver: {metrics['cpu_scaling_driver']}"))
+    load = metrics.get("cpu_load")
+    if isinstance(load, (list, tuple)) and len(load) >= 3:
+        parts.append(tr(f"负载：{load[0]:.2f} / {load[1]:.2f} / {load[2]:.2f}",
+                        f"Load: {load[0]:.2f} / {load[1]:.2f} / {load[2]:.2f}"))
+    return " · ".join(parts) if parts else cpu_summary(metrics)
+
+
+def memory_pair(used, total, zh, en):
+    if used is None and total is None:
+        return None
+    if used is not None and total is not None:
+        return tr(f"{zh} {used:.2f} / {total:.2f} GiB",
+                  f"{en} {used:.2f} / {total:.2f} GiB")
+    value = used if used is not None else total
+    return tr(f"{zh} {value:.2f} GiB", f"{en} {value:.2f} GiB")
+
+
+def gpu_summary(metrics):
+    parts = []
+    if metrics.get("gpu_temp_celsius") is not None:
+        parts.append(f"{metrics['gpu_temp_celsius']:.1f} °C")
+    if metrics.get("gpu_power_w") is not None:
+        parts.append(f"{metrics['gpu_power_w']:.1f} W")
+    if metrics.get("gpu_sclk_mhz") is not None:
+        parts.append(f"{metrics['gpu_sclk_mhz']:.0f} MHz")
+    if parts:
+        return " · ".join(parts)
+    return (tr("当前利用率", "Current utilization") if metrics.get("gpu_percent") is not None
+            else tr("暂无数据", "No data"))
+
+
+def gpu_detail(metrics):
+    parts = []
+    if metrics.get("gpu_driver"):
+        parts.append(str(metrics["gpu_driver"]))
+    if metrics.get("gpu_percent") is not None:
+        parts.append(tr(f"利用率 {metrics['gpu_percent']:.1f}%",
+                        f"Usage {metrics['gpu_percent']:.1f}%"))
+    if metrics.get("gpu_temp_celsius") is not None:
+        parts.append(tr(f"温度 {metrics['gpu_temp_celsius']:.1f} °C",
+                        f"Temp {metrics['gpu_temp_celsius']:.1f} °C"))
+    if metrics.get("gpu_power_w") is not None:
+        parts.append(tr(f"功率 {metrics['gpu_power_w']:.1f} W",
+                        f"Power {metrics['gpu_power_w']:.1f} W"))
+    vram = memory_pair(metrics.get("gpu_vram_used_gib"), metrics.get("gpu_vram_total_gib"),
+                       "显存", "VRAM")
+    if vram:
+        parts.append(vram)
+    gtt = memory_pair(metrics.get("gpu_gtt_used_gib"), metrics.get("gpu_gtt_total_gib"),
+                      "GTT", "GTT")
+    if gtt:
+        parts.append(gtt)
+    if metrics.get("gpu_sclk_mhz") is not None:
+        parts.append(tr(f"核心 {metrics['gpu_sclk_mhz']:.0f} MHz",
+                        f"Core {metrics['gpu_sclk_mhz']:.0f} MHz"))
+    if metrics.get("gpu_mclk_mhz") is not None:
+        parts.append(tr(f"显存频率 {metrics['gpu_mclk_mhz']:.0f} MHz",
+                        f"VRAM clock {metrics['gpu_mclk_mhz']:.0f} MHz"))
+    return " · ".join(parts) if parts else gpu_summary(metrics)
+
+
+def memory_summary(metrics):
+    used, total = metrics.get("memory_used_gib"), metrics.get("memory_total_gib")
+    base = (f"{number(used, ' GiB')} / {number(total, ' GiB')}"
+            if used is not None and total is not None else tr("暂无数据", "No data"))
+    swap_total = metrics.get("swap_total_gib")
+    swap_used = metrics.get("swap_used_gib")
+    if swap_total is not None and swap_total > 0 and swap_used is not None:
+        base += tr(f" · 交换 {swap_used:.1f}/{swap_total:.1f} GiB",
+                   f" · Swap {swap_used:.1f}/{swap_total:.1f} GiB")
+    return base
+
+
+def memory_detail(metrics):
+    parts = []
+    used, total = metrics.get("memory_used_gib"), metrics.get("memory_total_gib")
+    if used is not None and total is not None:
+        parts.append(tr(f"已用 {used:.1f} / {total:.1f} GiB",
+                        f"Used {used:.1f} / {total:.1f} GiB"))
+    swap_total = metrics.get("swap_total_gib")
+    if swap_total is not None:
+        if swap_total > 0:
+            swap_used = metrics.get("swap_used_gib") or 0.0
+            parts.append(tr(f"交换空间 {swap_used:.1f} / {swap_total:.1f} GiB",
+                            f"Swap {swap_used:.1f} / {swap_total:.1f} GiB"))
+        else:
+            parts.append(tr("未启用交换空间", "Swap disabled"))
+    return " · ".join(parts) if parts else tr("暂无数据", "No data")
+
+
+def battery_extra(battery):
+    parts = []
+    if battery.get("technology"):
+        parts.append(str(battery["technology"]))
+    if battery.get("voltage_v") is not None:
+        parts.append(f"{battery['voltage_v']:.2f} V")
+    if battery.get("temperature_c") is not None:
+        parts.append(f"{battery['temperature_c']:.1f} °C")
+    return " · ".join(parts)
 
 
 def label(text="", style=None, xalign=0):
@@ -702,26 +820,31 @@ class Window(Gtk.Window):
         full_wh = number(battery.get("energy_full_wh"), " Wh")
         footer = tr(f"当前容量 {now_wh}  ·  满充容量 {full_wh}",
                     f"Current capacity {now_wh}  ·  Full charge capacity {full_wh}")
+        extra = battery_extra(battery)
+        if extra:
+            footer += "  ·  " + extra
         if len(batteries) > 1:
-            extra = len(batteries) - 1
-            footer += tr(f"  ·  另有 {extra} 块电池",
-                         f"  ·  {extra} more {'battery' if extra == 1 else 'batteries'}")
+            extra_count = len(batteries) - 1
+            footer += tr(f"  ·  另有 {extra_count} 块电池",
+                         f"  ·  {extra_count} more {'battery' if extra_count == 1 else 'batteries'}")
         self.battery_capacity.set_text(footer)
         lines = []
         for item in batteries:
             status = battery_status(item.get("status"))[0]
+            detail = battery_extra(item)
+            detail_text = f"  ·  {detail}" if detail else ""
             lines.append(tr(
                 f"{item['name']} · {status} · {number(item.get('percent'), '%')}\n"
                 f"健康度 {number(item.get('health_percent'), '%')}  ·  功率 {number(item.get('power_w'), ' W')}"
                 f"  ·  循环 {number(item.get('cycles'), '', 0)}\n"
                 f"容量 {number(item.get('energy_now_wh'), ' Wh')} / {number(item.get('energy_full_wh'), ' Wh')}"
-                f"  ·  设计容量 {number(item.get('energy_design_wh'), ' Wh')}",
+                f"  ·  设计容量 {number(item.get('energy_design_wh'), ' Wh')}{detail_text}",
                 f"{item['name']} · {status} · {number(item.get('percent'), '%')}\n"
                 f"Health {number(item.get('health_percent'), '%')}  ·  Power {number(item.get('power_w'), ' W')}"
                 f"  ·  Cycles {number(item.get('cycles'), '', 0)}\n"
                 f"Capacity {number(item.get('energy_now_wh'), ' Wh')} / "
                 f"{number(item.get('energy_full_wh'), ' Wh')}"
-                f"  ·  Design capacity {number(item.get('energy_design_wh'), ' Wh')}"))
+                f"  ·  Design capacity {number(item.get('energy_design_wh'), ' Wh')}{detail_text}"))
         self.battery_capacity.set_tooltip_text("\n\n".join(lines))
 
     def update_health(self, health):
@@ -762,14 +885,10 @@ class Window(Gtk.Window):
                           ("GPU", "gpu_percent")):
             self.resource_charts[name].add([{"name": name, "value": metrics.get(key)}])
         temperatures = metrics.get("temperatures", [])
-        self.resource_charts["CPU"].set_subtitle(cpu_summary(metrics))
-        memory_used, memory_total = metrics.get("memory_used_gib"), metrics.get("memory_total_gib")
-        self.resource_charts[self.memory_name].set_subtitle(
-            f"{number(memory_used, ' GiB')} / {number(memory_total, ' GiB')}"
-            if memory_used is not None and memory_total is not None else tr("暂无数据", "No data"))
-        self.resource_charts["GPU"].set_subtitle(
-            tr("当前利用率", "Current utilization") if metrics.get("gpu_percent") is not None
-            else tr("暂无数据", "No data"))
+        self.resource_charts["CPU"].set_subtitle(cpu_summary(metrics), cpu_detail(metrics))
+        self.resource_charts[self.memory_name].set_subtitle(memory_summary(metrics),
+                                                            memory_detail(metrics))
+        self.resource_charts["GPU"].set_subtitle(gpu_summary(metrics), gpu_detail(metrics))
         self.temperature_chart.add(temperatures)
         sensors = metrics.get("fans", [])
         if sensors:

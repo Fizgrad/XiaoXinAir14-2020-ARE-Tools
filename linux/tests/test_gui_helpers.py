@@ -29,6 +29,53 @@ class GuiHelpersTests(unittest.TestCase):
             {"name": "GPU (edge)", "celsius": 48.0, "kind": "gpu"}]}),
             gui.tr("暂无数据", "No data"))
 
+    def test_gpu_memory_cpu_and_battery_details_are_formatted(self):
+        metrics = {
+            "cpu_model": "Test CPU",
+            "cpu_governor": "schedutil",
+            "cpu_scaling_driver": "acpi-cpufreq",
+            "cpu_min_mhz": 1400,
+            "cpu_max_mhz": 2100,
+            "cpu_load": [0.1, 0.2, 0.3],
+            "cpu_mhz": 1614.4,
+            "temperatures": [{"name": "CPU (Tctl)", "celsius": 68.4, "kind": "cpu"}],
+            "memory_used_gib": 6.0,
+            "memory_total_gib": 8.0,
+            "swap_total_gib": 2.0,
+            "swap_used_gib": 0.5,
+            "gpu_driver": "amdgpu",
+            "gpu_percent": 14.0,
+            "gpu_temp_celsius": 48.0,
+            "gpu_power_w": 21.0,
+            "gpu_sclk_mhz": 1500.0,
+            "gpu_mclk_mhz": 1333.0,
+            "gpu_vram_used_gib": 0.24,
+            "gpu_vram_total_gib": 0.25,
+            "gpu_gtt_used_gib": 1.14,
+            "gpu_gtt_total_gib": 7.62,
+        }
+        self.assertEqual(gui.cpu_summary(metrics), "68.4 °C · 1614 MHz · schedutil")
+        detail = gui.cpu_detail(metrics)
+        self.assertIn("Test CPU", detail)
+        self.assertIn(gui.tr("调频策略：schedutil", "Governor: schedutil"), detail)
+        self.assertIn("1400–2100 MHz", detail)
+        self.assertIn(gui.tr("负载：0.10 / 0.20 / 0.30", "Load: 0.10 / 0.20 / 0.30"), detail)
+        self.assertEqual(gui.gpu_summary(metrics), "48.0 °C · 21.0 W · 1500 MHz")
+        gpu = gui.gpu_detail(metrics)
+        self.assertIn("amdgpu", gpu)
+        self.assertIn(gui.tr("显存 0.24 / 0.25 GiB", "VRAM 0.24 / 0.25 GiB"), gpu)
+        self.assertIn("GTT 1.14 / 7.62 GiB", gpu)
+        self.assertIn(gui.tr("显存频率 1333 MHz", "VRAM clock 1333 MHz"), gpu)
+        self.assertEqual(gui.memory_summary(metrics),
+                         "6.0 GiB / 8.0 GiB" + gui.tr(" · 交换 0.5/2.0 GiB",
+                                                      " · Swap 0.5/2.0 GiB"))
+        self.assertIn(gui.tr("交换空间 0.5 / 2.0 GiB", "Swap 0.5 / 2.0 GiB"),
+                      gui.memory_detail(metrics))
+        self.assertEqual(gui.battery_extra(
+            {"technology": "Li-ion", "voltage_v": 12.95, "temperature_c": 31.5}),
+            "Li-ion · 12.95 V · 31.5 °C")
+        self.assertEqual(gui.battery_extra({}), "")
+
     def test_control_and_status_helpers_follow_active_language(self):
         cases = (
             (True, "Fn+Q 散热模式", "充电中", "正常", "开启"),

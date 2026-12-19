@@ -223,9 +223,9 @@ class ResourceChart(Gtk.Box):
         self.canvas.connect("notify::scale-factor", lambda *_: self.canvas.queue_draw())
         self.pack_start(self.canvas, False, False, 0)
 
-    def set_subtitle(self, text):
+    def set_subtitle(self, text, tooltip=None):
         self.sub_label.set_text(text)
-        self.sub_label.set_tooltip_text(text)
+        self.sub_label.set_tooltip_text(tooltip or text)
 
     def add(self, sensors):
         self.history.add(sensors)

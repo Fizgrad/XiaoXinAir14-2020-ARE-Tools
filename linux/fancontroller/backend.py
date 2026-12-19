@@ -115,6 +115,28 @@ _PCI_PLATFORM_CLASSES = frozenset({
     "0x080000", "0x080001", "0x080002", "0x080003", "0x080600",
 })
 
+_GPU_DRIVER_KEYS = frozenset({"amdgpu", "radeon", "nouveau", "i915", "xe"})
+
+_NETWORK_STATE_NAMES = {
+    "up": ("已连接", "up"),
+    "down": ("未连接", "down"),
+    "unknown": ("未知", "unknown"),
+    "dormant": ("休眠", "dormant"),
+    "lowerlayerdown": ("下层未连接", "lower layer down"),
+    "notpresent": ("未检测到", "not present"),
+    "testing": ("测试中", "testing"),
+}
+
+_STORAGE_STATE_NAMES = {
+    "live": ("在线", "live"),
+    "running": ("运行中", "running"),
+    "dead": ("失效", "dead"),
+    "resetting": ("重置中", "resetting"),
+    "connecting": ("连接中", "connecting"),
+    "deleting": ("删除中", "deleting"),
+    "new": ("新建", "new"),
+}
+
 
 class Backend:
     def __init__(self, root: Path | str = "/"):
@@ -173,17 +195,23 @@ class Backend:
             return f"{name} {ids}" if name else ids
         return name or vendor or tr("未知厂商", "Unknown vendor")
 
-    def _pci_driver_status(self, device: Path, device_class: str | None) -> str:
+    def _driver_name(self, device: Path) -> str | None:
         try:
-            if (device / "driver").exists():
-                driver = (device / "driver").resolve().name
-                return tr(f"驱动：{driver}", f"Driver: {driver}")
-            if (device_class or "").casefold() in _PCI_PLATFORM_CLASSES:
-                return tr("平台内部设备（无需驱动）",
-                          "Platform device (no driver needed)")
-            return tr("未绑定驱动", "No driver bound")
+            link = device / "driver"
+            if link.exists():
+                return link.resolve().name
         except (OSError, RuntimeError):
-            return tr("驱动未知", "Driver unknown")
+            pass
+        return None
+
+    def _pci_driver_status(self, device: Path, device_class: str | None) -> str:
+        driver = self._driver_name(device)
+        if driver:
+            return tr(f"驱动：{driver}", f"Driver: {driver}")
+        if (device_class or "").casefold() in _PCI_PLATFORM_CLASSES:
+            return tr("平台内部设备（无需驱动）",
+                      "Platform device (no driver needed)")
+        return tr("未绑定驱动", "No driver bound")
 
     def _pci_link(self, device: Path) -> str | None:
         speed = self._read(device / "current_link_speed")
@@ -196,6 +224,75 @@ class Backend:
             return None
         speed = speed.removesuffix(" PCIe")
         return f"{speed} x{width}"
+
+    @staticmethod
+    def _network_state_label(state: str | None) -> str:
+        key = (state or "").casefold()
+        if key in _NETWORK_STATE_NAMES:
+            return tr(*_NETWORK_STATE_NAMES[key])
+        return state or tr("未知", "Unknown")
+
+    @staticmethod
+    def _storage_state_label(state: str | None) -> str:
+        key = (state or "").casefold()
+        if key in _STORAGE_STATE_NAMES:
+            return tr(*_STORAGE_STATE_NAMES[key])
+        return state or tr("未知", "Unknown")
+
+    @staticmethod
+    def _rate_label(mbps: float) -> str:
+        if mbps >= 1000:
+            return f"{mbps / 1000:g} Gbps"
+        return f"{mbps:g} Mbps"
+
+    def _wireless_status(self) -> dict:
+        result = {}
+        for line in (self._read(self._path("/proc/net/wireless"), "") or "").splitlines()[2:]:
+            name, separator, tail = line.partition(":")
+            if not separator:
+                continue
+            fields = tail.split()
+            if len(fields) < 3:
+                continue
+            try:
+                quality = float(fields[1])
+                level = float(fields[2])
+            except ValueError:
+                continue
+            entry = {}
+            if math.isfinite(quality) and quality >= 0:
+                entry["quality_percent"] = round(min(100, quality * 100 / 70))
+            if math.isfinite(level) and -150 <= level <= 30:
+                entry["level_dbm"] = int(round(level))
+            if entry:
+                result[name.strip()] = entry
+        return result
+
+    def _dpm_clock(self, path: Path) -> float | None:
+        for line in (self._read(path) or "").splitlines():
+            if not line.rstrip().endswith("*"):
+                continue
+            match = re.search(r"(\d+(?:\.\d+)?)\s*Mhz\b", line, re.IGNORECASE)
+            if match:
+                try:
+                    value = float(match.group(1))
+                except ValueError:
+                    return None
+                return value if math.isfinite(value) and value >= 0 else None
+        return None
+
+    def _gib(self, path: Path) -> float | None:
+        value = self._number(path)
+        if value is None or value < 0:
+            return None
+        return round(value / 1024**3, 2)
+
+    def _cpufreq_dir(self) -> Path:
+        for candidate in (self._path("/sys/devices/system/cpu/cpu0/cpufreq"),
+                          self._path("/sys/devices/system/cpu/cpufreq/policy0")):
+            if candidate.is_dir():
+                return candidate
+        return self._path("/sys/devices/system/cpu/cpu0/cpufreq")
 
     def identity(self) -> dict:
         dmi = self._path("/sys/class/dmi/id")
@@ -262,14 +359,37 @@ class Backend:
                 pass
 
         frequencies = []
+        cpu_model = None
         for line in (self._read(self._path("/proc/cpuinfo"), "") or "").splitlines():
-            if line.partition(":")[0].strip() == "cpu MHz":
+            key, _, value = line.partition(":")
+            key = key.strip()
+            if key == "model name" and cpu_model is None:
+                cpu_model = value.strip() or None
+            elif key == "cpu MHz":
                 try:
-                    value = float(line.partition(":")[2])
-                    if math.isfinite(value) and value >= 0:
-                        frequencies.append(value)
+                    frequency = float(value)
+                    if math.isfinite(frequency) and frequency >= 0:
+                        frequencies.append(frequency)
                 except ValueError:
                     pass
+
+        cpufreq = self._cpufreq_dir()
+        governor = self._read(cpufreq / "scaling_governor") or None
+        scaling_driver = self._read(cpufreq / "scaling_driver") or None
+        min_khz = self._number(cpufreq / "cpuinfo_min_freq")
+        max_khz = self._number(cpufreq / "cpuinfo_max_freq")
+        min_mhz = round(min_khz / 1000, 1) if min_khz is not None and min_khz > 0 else None
+        max_mhz = round(max_khz / 1000, 1) if max_khz is not None and max_khz > 0 else None
+
+        load_average = None
+        load_fields = (self._read(self._path("/proc/loadavg")) or "").split()
+        if len(load_fields) >= 3:
+            try:
+                load = [float(value) for value in load_fields[:3]]
+                if all(math.isfinite(value) and value >= 0 for value in load):
+                    load_average = [round(value, 2) for value in load]
+            except ValueError:
+                pass
 
         memory = {}
         for line in (self._read(self._path("/proc/meminfo"), "") or "").splitlines():
@@ -281,10 +401,26 @@ class Backend:
         total_kib = memory.get("MemTotal", 0)
         available_kib = memory.get("MemAvailable")
         used_kib = None if not total_kib or available_kib is None else max(0, total_kib - available_kib)
+        swap_total_kib = memory.get("SwapTotal")
+        swap_free_kib = memory.get("SwapFree")
+        if swap_total_kib is not None and swap_free_kib is not None:
+            swap_used_kib = min(swap_total_kib, max(0, swap_total_kib - swap_free_kib))
+            swap_total_gib = round(swap_total_kib / 1024**2, 2)
+            swap_used_gib = round(swap_used_kib / 1024**2, 2)
+            swap_percent = round(100 * swap_used_kib / swap_total_kib, 1) if swap_total_kib else 0.0
+        else:
+            swap_total_gib = swap_used_gib = swap_percent = None
 
         temperatures, fans = [], []
+        gpu_power = None
         for device in self._glob(self._path("/sys/class/hwmon"), "hwmon*"):
             driver = self._read(device / "name", device.name)
+            if (driver or "").casefold() in _GPU_DRIVER_KEYS and gpu_power is None:
+                for field in ("power1_input", "power1_average"):
+                    power = self._number(device / field, 1e6)
+                    if power is not None and 0 <= power <= 1000:
+                        gpu_power = round(power, 2)
+                        break
             for sensor in self._glob(device, "temp*_input"):
                 value = self._number(sensor, 1000)
                 if value is not None and -30 <= value <= 150:
@@ -298,20 +434,53 @@ class Backend:
                     fans.append({"name": f"{driver} / {label}", "rpm": int(value)})
 
         gpu_percent = None
+        gpu_card = None
         for card in self._glob(self._path("/sys/class/drm"), "card[0-9]*"):
             value = self._number(card / "device/gpu_busy_percent")
             if value is not None and 0 <= value <= 100:
                 gpu_percent = value
+                gpu_card = card
                 break
+        gpu_temp = next((sensor["celsius"] for sensor in temperatures
+                         if sensor["kind"] == "gpu"), None)
+        if gpu_card is not None:
+            device = gpu_card / "device"
+            gpu_driver = self._driver_name(device)
+            vram_total = self._gib(device / "mem_info_vram_total")
+            vram_used = self._gib(device / "mem_info_vram_used")
+            gtt_total = self._gib(device / "mem_info_gtt_total")
+            gtt_used = self._gib(device / "mem_info_gtt_used")
+            sclk = self._dpm_clock(device / "pp_dpm_sclk")
+            mclk = self._dpm_clock(device / "pp_dpm_mclk")
+        else:
+            gpu_driver = vram_total = vram_used = gtt_total = gtt_used = sclk = mclk = None
         return {
             "cpu_percent": cpu_percent,
             "cpu_mhz": round(sum(frequencies) / len(frequencies), 1) if frequencies else None,
+            "cpu_model": cpu_model,
+            "cpu_governor": governor,
+            "cpu_scaling_driver": scaling_driver,
+            "cpu_min_mhz": min_mhz,
+            "cpu_max_mhz": max_mhz,
+            "cpu_load": load_average,
             "memory_percent": round(100 * used_kib / total_kib, 1) if used_kib is not None else None,
             "memory_used_gib": round(used_kib / 1024**2, 2) if used_kib is not None else None,
             "memory_total_gib": round(total_kib / 1024**2, 2) if total_kib else None,
+            "swap_total_gib": swap_total_gib,
+            "swap_used_gib": swap_used_gib,
+            "swap_percent": swap_percent,
             "temperatures": temperatures,
             "fans": fans,
             "gpu_percent": gpu_percent,
+            "gpu_driver": gpu_driver,
+            "gpu_temp_celsius": gpu_temp,
+            "gpu_power_w": gpu_power,
+            "gpu_vram_used_gib": vram_used,
+            "gpu_vram_total_gib": vram_total,
+            "gpu_gtt_used_gib": gtt_used,
+            "gpu_gtt_total_gib": gtt_total,
+            "gpu_sclk_mhz": sclk,
+            "gpu_mclk_mhz": mclk,
         }
 
     def batteries(self) -> list[dict]:
@@ -356,6 +525,9 @@ class Backend:
             if energy["full"] and energy["full_design"]:
                 health = round(100 * energy["full"] / energy["full_design"], 1)
             cycles = self._number(supply / "cycle_count")
+            battery_temp = self._number(supply / "temp", 10)
+            if battery_temp is not None and not -40 <= battery_temp <= 100:
+                battery_temp = None
             result.append({
                 "name": supply.name,
                 "status": self._read(supply / "status", "Unknown"),
@@ -368,6 +540,9 @@ class Backend:
                 "power_w": abs(power) if power is not None else None,
                 "cycles": int(cycles) if cycles is not None and cycles >= 0 else None,
                 "online": online,
+                "voltage_v": round(voltage_now, 2) if voltage_now is not None and voltage_now > 0 else None,
+                "technology": self._read(supply / "technology") or None,
+                "temperature_c": round(battery_temp, 1) if battery_temp is not None else None,
             })
         return result
 
@@ -434,11 +609,188 @@ class Backend:
                 f"Hardware readback mismatch: requested {value!r}, received {actual!r}"))
         return actual
 
-    def inventory(self) -> list[dict]:
+    def _cpu_inventory_details(self, metrics: dict) -> str:
+        parts = []
+        if metrics.get("cpu_model"):
+            parts.append(str(metrics["cpu_model"]))
+        governor = metrics.get("cpu_governor")
+        if governor:
+            parts.append(tr(f"调频策略：{governor}", f"Governor: {governor}"))
+        min_mhz, max_mhz = metrics.get("cpu_min_mhz"), metrics.get("cpu_max_mhz")
+        if min_mhz is not None and max_mhz is not None:
+            parts.append(f"{min_mhz:.0f}–{max_mhz:.0f} MHz")
+        elif min_mhz is not None or max_mhz is not None:
+            parts.append(f"{min_mhz if min_mhz is not None else max_mhz:.0f} MHz")
+        driver = metrics.get("cpu_scaling_driver")
+        if driver:
+            parts.append(tr(f"驱动：{driver}", f"Driver: {driver}"))
+        load = metrics.get("cpu_load")
+        if isinstance(load, (list, tuple)) and len(load) >= 3:
+            parts.append(tr(f"负载：{load[0]:.2f} / {load[1]:.2f} / {load[2]:.2f}",
+                            f"Load: {load[0]:.2f} / {load[1]:.2f} / {load[2]:.2f}"))
+        return " · ".join(parts)
+
+    def _gpu_inventory_details(self, metrics: dict) -> str:
+        parts = []
+        temperature = metrics.get("gpu_temp_celsius")
+        if temperature is not None:
+            parts.append(f"{temperature:.1f} °C")
+        power = metrics.get("gpu_power_w")
+        if power is not None:
+            parts.append(f"{power:.1f} W")
+        vram_used, vram_total = metrics.get("gpu_vram_used_gib"), metrics.get("gpu_vram_total_gib")
+        if vram_used is not None or vram_total is not None:
+            if vram_used is not None and vram_total is not None:
+                parts.append(tr(f"显存 {vram_used:.2f} / {vram_total:.2f} GiB",
+                                f"VRAM {vram_used:.2f} / {vram_total:.2f} GiB"))
+            else:
+                value = vram_used if vram_used is not None else vram_total
+                parts.append(tr(f"显存 {value:.2f} GiB", f"VRAM {value:.2f} GiB"))
+        gtt_used, gtt_total = metrics.get("gpu_gtt_used_gib"), metrics.get("gpu_gtt_total_gib")
+        if gtt_used is not None or gtt_total is not None:
+            if gtt_used is not None and gtt_total is not None:
+                parts.append(f"GTT {gtt_used:.2f} / {gtt_total:.2f} GiB")
+            else:
+                value = gtt_used if gtt_used is not None else gtt_total
+                parts.append(f"GTT {value:.2f} GiB")
+        sclk = metrics.get("gpu_sclk_mhz")
+        if sclk is not None:
+            parts.append(tr(f"核心 {sclk:.0f} MHz", f"Core {sclk:.0f} MHz"))
+        mclk = metrics.get("gpu_mclk_mhz")
+        if mclk is not None:
+            parts.append(tr(f"显存频率 {mclk:.0f} MHz", f"VRAM clock {mclk:.0f} MHz"))
+        return " · ".join(parts)
+
+    def _network_inventory_details(self, interface: Path, wireless: dict | None) -> str:
+        parts = [self._read(interface / "address", "?")]
+        state = self._read(interface / "operstate")
+        parts.append(self._network_state_label(state))
+        speed = self._number(interface / "speed")
+        if speed is not None and speed > 0:
+            rate = self._rate_label(speed)
+            parts.append(tr(f"速率 {rate}", f"Link {rate}"))
+        signal = wireless or {}
+        level = signal.get("level_dbm")
+        quality = signal.get("quality_percent")
+        if level is not None and quality is not None:
+            parts.append(tr(f"信号 {level} dBm ({quality}%)",
+                            f"Signal {level} dBm ({quality}%)"))
+        elif level is not None:
+            parts.append(tr(f"信号 {level} dBm", f"Signal {level} dBm"))
+        elif quality is not None:
+            parts.append(tr(f"信号质量 {quality}%", f"Signal quality {quality}%"))
+        driver = self._driver_name(interface / "device")
+        if driver:
+            parts.append(tr(f"驱动：{driver}", f"Driver: {driver}"))
+        return " · ".join(parts)
+
+    def _storage_temperature(self, controller: Path) -> float | None:
+        hwmons = self._glob(controller, "hwmon*") + self._glob(controller / "hwmon", "hwmon*")
+        for hwmon in hwmons:
+            for sensor in self._glob(hwmon, "temp*_input"):
+                value = self._number(sensor, 1000)
+                if value is not None and -30 <= value <= 150:
+                    return round(value, 1)
+        return None
+
+    def _storage_inventory_details(self, device: Path) -> str:
+        controller = device / "device"
+        parts = []
+        model = self._read(controller / "model", "")
+        if model:
+            parts.append(model)
+        sectors = self._number(device / "size")
+        parts.append(f"{sectors * 512 / 1e9:.1f} GB" if sectors is not None
+                     else tr("容量未知", "Size unknown"))
+        firmware = self._read(controller / "firmware_rev") or self._read(controller / "rev")
+        if firmware:
+            parts.append(tr(f"固件：{firmware}", f"Firmware: {firmware}"))
+        state = self._read(controller / "state")
+        if state:
+            label = self._storage_state_label(state)
+            parts.append(tr(f"状态：{label}", f"State: {label}"))
+        transport = self._read(controller / "transport")
+        if transport:
+            label = ("PCIe" if transport.casefold() == "pcie"
+                     else transport.upper() if len(transport) <= 4 else transport)
+            parts.append(tr(f"接口 {label}", f"Transport {label}"))
+        temperature = self._storage_temperature(controller)
+        if temperature is not None:
+            parts.append(tr(f"温度 {temperature:.1f} °C", f"Temp {temperature:.1f} °C"))
+        link = self._pci_link(controller / "device")
+        if link:
+            parts.append(link)
+        return " · ".join(parts)
+
+    def _usb_driver_name(self, device: Path) -> str | None:
+        for interface in self._glob(device.parent, f"{device.name}:*"):
+            driver = self._driver_name(interface)
+            if driver:
+                return driver
+        return self._driver_name(device)
+
+    def _usb_inventory_details(self, device: Path, vendor: str, product: str) -> str:
+        parts = [device.name, f"{vendor}:{product}"]
+        manufacturer = self._read(device / "manufacturer")
+        if manufacturer:
+            parts.append(manufacturer)
+        version = self._read(device / "version")
+        if version:
+            parts.append(f"USB {version}")
+        speed = self._number(device / "speed")
+        if speed is not None and speed > 0:
+            parts.append(self._rate_label(speed))
+        driver = self._usb_driver_name(device)
+        if driver:
+            parts.append(tr(f"驱动：{driver}", f"Driver: {driver}"))
+        return " · ".join(parts)
+
+    def inventory(self, metrics: dict | None = None) -> list[dict]:
         now = time.monotonic()
-        if self._inventory_cache is not None and now - self._inventory_at < 30:
+        if self._inventory_cache is not None and now - self._inventory_at < 10:
             return self._inventory_cache
+        if metrics is None:
+            metrics = self.metrics()
         result = []
+        cpu_details = self._cpu_inventory_details(metrics)
+        if cpu_details:
+            result.append({"category": tr("处理器", "CPU"), "name": "CPU",
+                           "details": cpu_details})
+        gpu_details = self._gpu_inventory_details(metrics)
+        if gpu_details:
+            result.append({"category": tr("显卡", "GPU"),
+                           "name": metrics.get("gpu_driver") or "GPU",
+                           "details": gpu_details})
+        wireless = self._wireless_status()
+        for interface in self._glob(self._path("/sys/class/net"), "*"):
+            result.append({"category": tr("网络", "Network"), "name": interface.name,
+                           "details": self._network_inventory_details(
+                               interface, wireless.get(interface.name))})
+        for device in self._glob(self._path("/sys/class/block"), "*"):
+            if self._read(device / "partition") is not None or device.name.startswith(("loop", "ram")):
+                continue
+            result.append({"category": tr("存储", "Storage"), "name": device.name,
+                           "details": self._storage_inventory_details(device)})
+        for connector in self._glob(self._path("/sys/class/drm"), "card*-*"):
+            if self._read(connector / "status") != "connected":
+                continue
+            modes = self._read(connector / "modes", "") or ""
+            result.append({"category": tr("显示器", "Display"), "name": connector.name,
+                           "details": ", ".join(modes.splitlines()[:6])})
+        for card in self._glob(self._path("/sys/class/sound"), "card[0-9]*"):
+            result.append({"category": tr("音频", "Audio"), "name": card.name,
+                           "details": self._read(card / "id", tr("未知", "Unknown"))})
+        for adapter in self._glob(self._path("/sys/class/bluetooth"), "hci*"):
+            result.append({"category": tr("蓝牙", "Bluetooth"), "name": adapter.name,
+                           "details": self._read(adapter / "address",
+                                                 tr("已检测到蓝牙适配器", "Bluetooth adapter detected"))})
+        for device in self._glob(self._path("/sys/bus/usb/devices"), "*"):
+            vendor, product = self._read(device / "idVendor"), self._read(device / "idProduct")
+            if vendor is None or product is None:
+                continue
+            label = self._read(device / "product", device.name)
+            result.append({"category": "USB", "name": label,
+                           "details": self._usb_inventory_details(device, vendor, product)})
         for device in self._glob(self._path("/sys/bus/pci/devices"), "*"):
             vendor = self._read(device / "vendor", "?")
             product = self._read(device / "device", "?")
@@ -453,41 +805,6 @@ class Backend:
                 parts.append(link)
             result.append({"category": "PCI", "name": device.name,
                            "details": " · ".join(parts)})
-        for device in self._glob(self._path("/sys/bus/usb/devices"), "*"):
-            vendor, product = self._read(device / "idVendor"), self._read(device / "idProduct")
-            if vendor is None or product is None:
-                continue
-            label = self._read(device / "product", device.name)
-            manufacturer = self._read(device / "manufacturer", "")
-            result.append({"category": "USB", "name": label,
-                           "details": f"{device.name} · {vendor}:{product} · {manufacturer}"})
-        for device in self._glob(self._path("/sys/class/net"), "*"):
-            address = self._read(device / "address", "?")
-            state = self._read(device / "operstate", tr("未知", "Unknown"))
-            result.append({"category": tr("网络", "Network"), "name": device.name,
-                           "details": f"{address} · {state}"})
-        for device in self._glob(self._path("/sys/class/block"), "*"):
-            if self._read(device / "partition") is not None or device.name.startswith(("loop", "ram")):
-                continue
-            sectors = self._number(device / "size")
-            size = (f"{sectors * 512 / 1e9:.1f} GB" if sectors is not None
-                    else tr("容量未知", "Size unknown"))
-            model = self._read(device / "device/model", "")
-            result.append({"category": tr("存储", "Storage"), "name": device.name,
-                           "details": f"{model} · {size}"})
-        for connector in self._glob(self._path("/sys/class/drm"), "card*-*"):
-            if self._read(connector / "status") != "connected":
-                continue
-            modes = self._read(connector / "modes", "") or ""
-            result.append({"category": tr("显示器", "Display"), "name": connector.name,
-                           "details": ", ".join(modes.splitlines()[:6])})
-        for card in self._glob(self._path("/sys/class/sound"), "card[0-9]*"):
-            result.append({"category": tr("音频", "Audio"), "name": card.name,
-                           "details": self._read(card / "id", tr("未知", "Unknown"))})
-        for adapter in self._glob(self._path("/sys/class/bluetooth"), "hci*"):
-            result.append({"category": tr("蓝牙", "Bluetooth"), "name": adapter.name,
-                           "details": self._read(adapter / "address",
-                                                 tr("已检测到蓝牙适配器", "Bluetooth adapter detected"))})
         self._inventory_cache, self._inventory_at = result, now
         return result
 
@@ -534,4 +851,5 @@ class Backend:
     def snapshot(self) -> dict:
         metrics, batteries = self.metrics(), self.batteries()
         return {"identity": self.identity(), "metrics": metrics, "batteries": batteries,
-                "controls": self.controls(), "inventory": self.inventory(), "health": self.health(metrics, batteries)}
+                "controls": self.controls(), "inventory": self.inventory(metrics),
+                "health": self.health(metrics, batteries)}

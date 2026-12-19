@@ -1,3 +1,17 @@
+fancontroller (1.4.6) unstable; urgency=medium
+
+  * Show CPU governor, frequency limits, scaling driver and load average.
+  * Show GPU temperature, power, core/memory clocks, VRAM and GTT usage,
+    plus swap usage and battery voltage, technology and temperature.
+  * Enrich the hardware inventory with CPU/GPU status rows, Wi-Fi signal
+    quality and link rate, NVMe firmware/state/temperature and PCIe link,
+    and USB version/speed/driver details.
+  * Keep privileged SMART diagnostics unavailable and unchanged.
+  * Preserve all existing controls, monitoring, localization, packaging
+    behavior, the 840x620 window and Python 3.10 compatibility.
+
+ -- Fizgrad <Fizgrad@users.noreply.github.com>  Sun, 20 Dec 2026 14:00:00 +0800
+
 fancontroller (1.4.5) unstable; urgency=medium
 
   * Decode PCI class codes and common vendor IDs in the hardware inventory.
