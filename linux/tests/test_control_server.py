@@ -2,7 +2,7 @@ import io
 import json
 import unittest
 
-from fancontroller.control_server import MAX_LINE_BYTES, MAX_REQUEST_ID, serve
+from xiaoxin_tools.control_server import MAX_LINE_BYTES, MAX_REQUEST_ID, serve
 
 
 class FakeBackend:

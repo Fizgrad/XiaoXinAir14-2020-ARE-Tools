@@ -6,8 +6,8 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from fancontroller import i18n
-from fancontroller import gui
+from xiaoxin_tools import i18n
+from xiaoxin_tools import gui
 
 
 class GuiHelpersTests(unittest.TestCase):
@@ -119,9 +119,9 @@ class LocaleImportTests(unittest.TestCase):
         env["PYTHONPATH"] = str(linux_dir)
         script = (
             "import json\n"
-            "from fancontroller import APP_NAME\n"
-            "from fancontroller.i18n import tr\n"
-            "from fancontroller import gui\n"
+            "from xiaoxin_tools import APP_NAME\n"
+            "from xiaoxin_tools.i18n import tr\n"
+            "from xiaoxin_tools import gui\n"
             "print(json.dumps({"
             "'app_name': APP_NAME,"
             "'translated': tr('中文', 'English'),"

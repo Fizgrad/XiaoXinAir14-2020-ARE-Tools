@@ -2,20 +2,22 @@
 
 联想小新 Air 14 2020 锐龙版（81YN）的硬件管理工具。
 
-- **Debian / Linux：1.4.7**，原生 Python 3 + GTK 3，支持 **Wayland 和 X11**。
+- **Debian / Linux：1.5.0**，原生 Python 3 + GTK 3，支持 **Wayland 和 X11**。
 - **Windows：1.3.3**，原有 WPF 版本保留。
 
 ## Debian 13 安装
 
-从 [Linux Releases](https://github.com/Fizgrad/XiaoXinAir14-2020-ARE-Tools/releases/tag/linux-v1.4.7) 下载 `fancontroller_1.4.7_all.deb` 和 `SHA256SUMS`，在下载目录运行：
+从 [Linux Releases](https://github.com/Fizgrad/XiaoXinAir14-2020-ARE-Tools/releases/tag/linux-v1.5.0) 下载 `xiaoxin-tools_1.5.0_all.deb` 和 `SHA256SUMS`，在下载目录运行：
 
 ```sh
 sha256sum -c SHA256SUMS
-sudo apt install ./fancontroller_1.4.7_all.deb
-fancontroller
+sudo apt install ./xiaoxin-tools_1.5.0_all.deb
+xiaoxin-tools
 ```
 
 也可以从应用菜单启动 **小新控制中心**（XiaoXin Control Center）。界面语言跟随系统语言：中文环境完整显示中文（窗口标题、导航、按钮、图表、对话框、运行状态、错误提示以及 CLI 帮助和输出），英文及其他语言环境完整显示英文。应用菜单名称同样本地化：中文环境显示“小新控制中心”，英文环境显示“XiaoXin Control Center”。依赖由 APT 安装，不需要 .NET、Wine、pip 或额外的内核驱动。软件包使用 `Architecture: all`（Python 代码）；设备控制仍取决于 Lenovo 固件和内核接口。
+
+从 1.5.0 起，软件包、命令与 Python 模块更名为 `xiaoxin-tools` / `xiaoxin_tools`；界面名称仍为“小新控制中心”。旧版 `fancontroller` 的设置、电池历史和登录启动项会在首次启动时自动迁移，安装新包时 APT 会移除旧包。
 
 适配基线为 Debian 13、Linux 6.12、LENOVO 81YN、BIOS `DTCN27WW(V1.13)`。程序按实际内核接口探测能力；其他硬件可读取通用监控信息，但不保证具有联想设备控制功能。
 
@@ -37,17 +39,17 @@ fancontroller
 
 主窗口以普通用户运行，读取设备无需提权。每次启动后首次修改硬件设置时，通过 Polkit 请求一次管理员授权；后续 GUI 操作通过私有管道复用受限助手，关闭程序即结束授权会话，下次启动需重新授权。助手只接受固定控件及有效枚举值，不接受任意路径、命令或 EC 地址，不创建常驻服务或持久授权规则。安装和首次启动不会修改设备设置。若桌面没有 Polkit 认证代理，请安装并启动当前桌面的认证代理。
 
-配置保存于 `${XDG_CONFIG_HOME:-~/.config}/fancontroller/settings.json`，历史保存于 `${XDG_DATA_HOME:-~/.local/share}/fancontroller/history/`，自启动入口为 `${XDG_CONFIG_HOME:-~/.config}/autostart/fancontroller.desktop`。卸载软件包保留这些用户数据；如需停止登录启动，先在设置中关闭它。
+配置保存于 `${XDG_CONFIG_HOME:-~/.config}/xiaoxin-tools/settings.json`，历史保存于 `${XDG_DATA_HOME:-~/.local/share}/xiaoxin-tools/history/`，自启动入口为 `${XDG_CONFIG_HOME:-~/.config}/autostart/xiaoxin-tools.desktop`。卸载软件包保留这些用户数据；如需停止登录启动，先在设置中关闭它。
 
 ### 命令行与源码运行
 
 ```sh
-fancontroller --status
-fancontroller --json
-fancontroller --export report.json
-fancontroller --export report.html
-fancontroller --set profile balanced
-fancontroller --set conservation 1
+xiaoxin-tools --status
+xiaoxin-tools --json
+xiaoxin-tools --export report.json
+xiaoxin-tools --export report.html
+xiaoxin-tools --set profile balanced
+xiaoxin-tools --set conservation 1
 ```
 
 支持的设置名为 `profile`、`conservation`、`usb_charging`、`fn_lock` 和 `keyboard_backlight`；有效值可在 `--json` 的 `controls.*.choices` 中查看。命令行帮助、状态输出、错误提示及 HTML 报告标题也会跟随系统语言显示中文或英文。命令行状态和报告导出也适用于没有图形桌面的环境；每次命令行修改单独请求 Polkit 授权，不复用 GUI 授权会话。
@@ -55,9 +57,9 @@ fancontroller --set conservation 1
 源码运行（需要 `python3-gi`、`python3-cairo`、`python3-gi-cairo`、`gir1.2-gtk-3.0`；源码模式读取可用，设备修改需要先安装软件包）：
 
 ```sh
-PYTHONPATH=linux /usr/bin/python3 -m fancontroller
+PYTHONPATH=linux /usr/bin/python3 -m xiaoxin_tools
 # 强制原生 Wayland，不通过 Xwayland：
-GDK_BACKEND=wayland PYTHONPATH=linux /usr/bin/python3 -m fancontroller
+GDK_BACKEND=wayland PYTHONPATH=linux /usr/bin/python3 -m xiaoxin_tools
 ```
 
 ### 构建与发布 .deb
@@ -67,9 +69,9 @@ PYTHONPATH=linux /usr/bin/python3 -m unittest discover -s linux/tests -v
 sh tools/build-deb.sh
 ```
 
-构建需要 Python 3、`dpkg-deb`、`xz-utils`、Git 和基本命令行工具，无需 root 或网络。输出位于 `dist/fancontroller_1.4.7_all.deb` 和 `dist/SHA256SUMS`。构建使用 `SOURCE_DATE_EPOCH`（默认最后一次 Git 提交时间）；从无 Git 元数据的源码压缩包构建时，需显式设置此变量。相同源码及构建环境可复现字节相同的软件包。
+构建需要 Python 3、`dpkg-deb`、`xz-utils`、Git 和基本命令行工具，无需 root 或网络。输出位于 `dist/xiaoxin-tools_1.5.0_all.deb` 和 `dist/SHA256SUMS`。构建使用 `SOURCE_DATE_EPOCH`（默认最后一次 Git 提交时间）；从无 Git 元数据的源码压缩包构建时，需显式设置此变量。相同源码及构建环境可复现字节相同的软件包。
 
-`.github/workflows/debian.yml` 在 Debian 13 容器运行单元测试、重复构建校验、安装校验和 Weston 无头 **Wayland** 窗口测试。推送 `linux-v1.4.7` 标签后自动创建 Linux Release 并上传 `.deb` 和校验文件；Linux 标签与原有 Windows `v*` 标签分开。
+`.github/workflows/debian.yml` 在 Debian 13 容器运行单元测试、重复构建校验、安装校验和 Weston 无头 **Wayland** 窗口测试。推送 `linux-v1.5.0` 标签后自动创建 Linux Release 并上传 `.deb` 和校验文件；Linux 标签与原有 Windows `v*` 标签分开。
 
 Linux 接口依据：[ideapad-laptop ABI](https://github.com/torvalds/linux/blob/v6.12/Documentation/ABI/testing/sysfs-platform-ideapad-laptop)、[platform_profile ABI](https://github.com/torvalds/linux/blob/v6.12/Documentation/ABI/testing/sysfs-platform_profile)、[GTK Wayland 支持](https://docs.gtk.org/gtk3/wayland.html)。
 

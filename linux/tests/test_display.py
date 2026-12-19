@@ -1,6 +1,6 @@
 import unittest
 
-from fancontroller.display import initial_window_size
+from xiaoxin_tools.display import initial_window_size
 
 
 class InitialWindowSizeTests(unittest.TestCase):

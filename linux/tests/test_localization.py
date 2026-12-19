@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from fancontroller import (APP_NAME, APP_NAME_EN, APP_NAME_ZH,
+from xiaoxin_tools import (APP_NAME, APP_NAME_EN, APP_NAME_ZH,
                            app_name_from_environment, i18n)
 
 

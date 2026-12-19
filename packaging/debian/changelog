@@ -1,3 +1,15 @@
+xiaoxin-tools (1.5.0) unstable; urgency=medium
+
+  * Rename the Debian package, command, Python module, authorization helper,
+    desktop entry and Polkit action from fancontroller to xiaoxin-tools.
+  * Keep the XiaoXin Control Center display name and bilingual interface.
+  * Migrate existing settings, battery history and autostart entries from
+    the legacy fancontroller paths on first start.
+  * Declare Breaks/Replaces for fancontroller so upgrades remove the old
+    package cleanly.
+
+ -- Fizgrad <Fizgrad@users.noreply.github.com>  Sun, 20 Dec 2026 18:00:00 +0800
+
 fancontroller (1.4.7) unstable; urgency=medium
 
   * Split the hardware inventory and health checks into separate tabs so

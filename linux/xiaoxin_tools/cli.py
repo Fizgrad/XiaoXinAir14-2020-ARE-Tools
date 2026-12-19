@@ -15,7 +15,7 @@ from .i18n import tr
 
 
 CONTROL_NAMES = ("profile", "conservation", "usb_charging", "fn_lock", "keyboard_backlight")
-HELPER = "/usr/libexec/fancontroller-helper"
+HELPER = "/usr/libexec/xiaoxin-tools-helper"
 
 
 def change_control(name, value):

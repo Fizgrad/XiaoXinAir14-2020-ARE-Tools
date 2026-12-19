@@ -3,7 +3,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from fancontroller.trends import PercentageHistory, SeriesHistory, TemperatureHistory, sample_time
+from xiaoxin_tools.trends import PercentageHistory, SeriesHistory, TemperatureHistory, sample_time
 
 
 def sensors(**values):
@@ -99,7 +99,7 @@ class TemperatureHistoryTests(unittest.TestCase):
 
     def test_default_clock_includes_suspend_time(self):
         history = TemperatureHistory()
-        with patch("fancontroller.trends.time.clock_gettime", return_value=20) as clock:
+        with patch("xiaoxin_tools.trends.time.clock_gettime", return_value=20) as clock:
             history.add(sensors(cpu=40))
             self.assertEqual(history.series(), {"cpu": [[(20, 40)]]})
             self.assertEqual(clock.call_count, 2)
@@ -107,19 +107,19 @@ class TemperatureHistoryTests(unittest.TestCase):
 
     def test_suspend_elapsed_in_default_clock_breaks_the_line(self):
         history = TemperatureHistory()
-        with patch("fancontroller.trends.time.clock_gettime", side_effect=[10, 100, 100]):
+        with patch("xiaoxin_tools.trends.time.clock_gettime", side_effect=[10, 100, 100]):
             history.add(sensors(cpu=40))
             history.add(sensors(cpu=41))
             self.assertEqual(history.series(), {"cpu": [[(10, 40)], [(100, 41)]]})
 
     def test_clock_falls_back_to_monotonic_when_boottime_is_unavailable(self):
-        with patch("fancontroller.trends.time.CLOCK_BOOTTIME", None, create=True), \
-                patch("fancontroller.trends.time.monotonic", return_value=30):
+        with patch("xiaoxin_tools.trends.time.CLOCK_BOOTTIME", None, create=True), \
+                patch("xiaoxin_tools.trends.time.monotonic", return_value=30):
             self.assertEqual(sample_time(), 30)
 
     def test_clock_falls_back_to_monotonic_if_kernel_rejects_boottime(self):
-        with patch("fancontroller.trends.time.clock_gettime", side_effect=OSError("not supported")), \
-                patch("fancontroller.trends.time.monotonic", return_value=30):
+        with patch("xiaoxin_tools.trends.time.clock_gettime", side_effect=OSError("not supported")), \
+                patch("xiaoxin_tools.trends.time.monotonic", return_value=30):
             self.assertEqual(sample_time(), 30)
 
     def test_configuration_must_be_finite_and_positive(self):

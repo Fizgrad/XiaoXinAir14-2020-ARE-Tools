@@ -42,13 +42,13 @@ jobs:
       - name: Test Linux application
         run: PYTHONPATH=linux python3 -m unittest discover -s linux/tests -v
       - name: Validate desktop entry
-        run: desktop-file-validate packaging/debian/fancontroller.desktop
+        run: desktop-file-validate packaging/debian/xiaoxin-tools.desktop
       - name: Check release version
         if: startsWith(github.ref, 'refs/tags/linux-v') || inputs.release_tag != ''
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          test "$RELEASE_TAG" = "linux-v1.4.7"
+          test "$RELEASE_TAG" = "linux-v1.5.0"
       - name: Build reproducible package
         run: |
           sh tools/build-deb.sh
@@ -57,35 +57,35 @@ jobs:
           cmp /tmp/expected-checksums dist/SHA256SUMS
       - name: Verify installed command
         run: |
-          dpkg -i dist/fancontroller_1.4.7_all.deb
-          fancontroller --help
-          fancontroller --json > /tmp/fancontroller-status.json
-          python3 -c 'import json; data=json.load(open("/tmp/fancontroller-status.json")); assert "identity" in data and "controls" in data'
-          test -z "$(dpkg --verify fancontroller)"
-          test "$(stat -c %a /usr/libexec/fancontroller-helper)" = 755
-          /usr/libexec/fancontroller-helper --session < /dev/null > /tmp/fancontroller-helper-ready.json
-          python3 -c 'import json; assert json.load(open("/tmp/fancontroller-helper-ready.json")) == {"type":"ready","protocol":1}'
+          dpkg -i dist/xiaoxin-tools_1.5.0_all.deb
+          xiaoxin-tools --help
+          xiaoxin-tools --json > /tmp/xiaoxin-tools-status.json
+          python3 -c 'import json; data=json.load(open("/tmp/xiaoxin-tools-status.json")); assert "identity" in data and "controls" in data'
+          test -z "$(dpkg --verify xiaoxin-tools)"
+          test "$(stat -c %a /usr/libexec/xiaoxin-tools-helper)" = 755
+          /usr/libexec/xiaoxin-tools-helper --session < /dev/null > /tmp/xiaoxin-tools-helper-ready.json
+          python3 -c 'import json; assert json.load(open("/tmp/xiaoxin-tools-helper-ready.json")) == {"type":"ready","protocol":1}'
       - name: Verify native Wayland window
         run: |
           export XDG_RUNTIME_DIR=$(mktemp -d)
           chmod 0700 "$XDG_RUNTIME_DIR"
-          weston --backend=headless --renderer=pixman --socket=fancontroller-wayland --idle-time=0 --no-config --log=/tmp/fancontroller-weston.log &
+          weston --backend=headless --renderer=pixman --socket=xiaoxin-tools-wayland --idle-time=0 --no-config --log=/tmp/xiaoxin-tools-weston.log &
           compositor_pid=$!
           trap 'kill "$compositor_pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 50); do
-            test ! -S "$XDG_RUNTIME_DIR/fancontroller-wayland" || break
+            test ! -S "$XDG_RUNTIME_DIR/xiaoxin-tools-wayland" || break
             sleep 0.1
           done
-          if ! test -S "$XDG_RUNTIME_DIR/fancontroller-wayland"; then
-            cat /tmp/fancontroller-weston.log
+          if ! test -S "$XDG_RUNTIME_DIR/xiaoxin-tools-wayland"; then
+            cat /tmp/xiaoxin-tools-weston.log
             exit 1
           fi
-          GDK_BACKEND=wayland WAYLAND_DISPLAY=fancontroller-wayland dbus-run-session -- timeout 20 fancontroller --smoke-test > /tmp/fancontroller-wayland.json
-          cat /tmp/fancontroller-wayland.json
-          python3 -c 'import json; data=json.load(open("/tmp/fancontroller-wayland.json")); assert data["smoke_test"] is True and "Wayland" in data["display"]'
+          GDK_BACKEND=wayland WAYLAND_DISPLAY=xiaoxin-tools-wayland dbus-run-session -- timeout 20 xiaoxin-tools --smoke-test > /tmp/xiaoxin-tools-wayland.json
+          cat /tmp/xiaoxin-tools-wayland.json
+          python3 -c 'import json; data=json.load(open("/tmp/xiaoxin-tools-wayland.json")); assert data["smoke_test"] is True and "Wayland" in data["display"]'
       - uses: actions/upload-artifact@v4
         with:
-          name: fancontroller-debian
+          name: xiaoxin-tools-debian
           path: |
             dist/*.deb
             dist/SHA256SUMS
@@ -100,15 +100,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: fancontroller-debian
+          name: xiaoxin-tools-debian
           path: dist
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
-          name: XiaoXin Control Center 1.4.7 for Debian
+          name: XiaoXin Control Center 1.5.0 for Debian
           body: |
-            小新控制中心 1.4.7：面向 Debian 13 的原生 GTK 3 硬件管理工具，支持 Wayland 和 X11。
+            小新控制中心 1.5.0：面向 Debian 13 的原生 GTK 3 硬件管理工具，支持 Wayland 和 X11。
 
+            - 软件包、命令与 Python 模块更名为 `xiaoxin-tools`；界面名称仍为“小新控制中心”。旧版 `fancontroller` 的设置、电池历史和登录启动项会在首次启动时自动迁移。
             - 完整中英文界面：系统语言为中文时 GUI、CLI 帮助/输出、对话框、运行状态和错误提示均显示中文；英文系统显示英文。
             - 界面结构更清晰：硬件清单与健康检查拆分为两个独立选项卡，各自拥有独立空间。
             - 硬件清单目录树：按“分类 → 设备 → 属性”分层展示，可展开／折叠，避免长信息挤在一行；刷新时保留展开状态，搜索会匹配分类、设备、属性与值并自动展开结果，长内容可悬停查看。
@@ -122,12 +123,12 @@ jobs:
             - 重排设备控制与设置页面，统一顶栏控件尺寸。
             - 保持 Python 3.10 最低要求，兼容 Ubuntu 22.04；默认窗口 840x620，无新增依赖。
 
-            下载 `fancontroller_1.4.7_all.deb` 和 `SHA256SUMS`，在下载目录执行：
+            下载 `xiaoxin-tools_1.5.0_all.deb` 和 `SHA256SUMS`，在下载目录执行：
 
             ```sh
             sha256sum -c SHA256SUMS
-            sudo apt install ./fancontroller_1.4.7_all.deb
-            fancontroller
+            sudo apt install ./xiaoxin-tools_1.5.0_all.deb
+            xiaoxin-tools
             ```
 
             适配基线：联想小新 Air 14 2020 锐龙版（81YN）。设备控制按内核接口探测；除尘、Windows 功耗预设和直接 EC 访问尚未移植。

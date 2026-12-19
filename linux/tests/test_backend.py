@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from fancontroller.backend import Backend
-from fancontroller.i18n import tr
+from xiaoxin_tools.backend import Backend
+from xiaoxin_tools.i18n import tr
 
 
 class BackendTests(unittest.TestCase):

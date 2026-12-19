@@ -7,8 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from fancontroller import cli, i18n
-from fancontroller.i18n import tr
+from xiaoxin_tools import cli, i18n
+from xiaoxin_tools.i18n import tr
 
 
 class CliTests(unittest.TestCase):

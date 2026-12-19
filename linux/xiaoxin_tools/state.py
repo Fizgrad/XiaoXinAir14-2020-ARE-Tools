@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import time
 
 from .i18n import tr
@@ -12,17 +13,60 @@ from .i18n import tr
 
 PROFILES = ("low-power", "balanced", "performance")
 
+APP_DIR = "xiaoxin-tools"
+LEGACY_APP_DIR = "fancontroller"
+
+
+def _config_base():
+    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+
+
+def _data_base():
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+
 
 def config_home():
-    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "fancontroller"
+    return _config_base() / APP_DIR
 
 
 def data_home():
-    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "fancontroller"
+    return _data_base() / APP_DIR
+
+
+def _legacy_config_home():
+    return _config_base() / LEGACY_APP_DIR
+
+
+def _legacy_data_home():
+    return _data_base() / LEGACY_APP_DIR
+
+
+def _legacy_autostart_path():
+    return _config_base() / "autostart/fancontroller.desktop"
+
+
+def migrate_legacy_paths():
+    """Copy 1.4.x user data to the renamed xiaoxin-tools locations once."""
+    try:
+        new_config, old_config = config_home(), _legacy_config_home()
+        if not new_config.exists() and old_config.is_dir():
+            shutil.copytree(old_config, new_config)
+        new_data, old_data = data_home(), _legacy_data_home()
+        if not new_data.exists() and old_data.is_dir():
+            shutil.copytree(old_data, new_data)
+        old_autostart = _legacy_autostart_path()
+        if old_autostart.exists():
+            if not autostart_path().exists():
+                set_autostart(True)
+            old_autostart.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 class Settings:
     def __init__(self, directory=None):
+        if directory is None:
+            migrate_legacy_paths()
         self.directory = Path(directory) if directory else config_home()
         self.path = self.directory / "settings.json"
         self.values = {"automation": False, "ac_profile": "balanced", "battery_profile": "low-power",
@@ -165,6 +209,8 @@ HISTORY_FIELDS = ("time", "battery", "status", "percent", "energy_now_wh", "ener
 
 class BatteryHistory:
     def __init__(self, directory=None):
+        if directory is None:
+            migrate_legacy_paths()
         self.directory = Path(directory) if directory else data_home() / "history"
         self.last = float("-inf")
 
@@ -209,11 +255,12 @@ class BatteryHistory:
 
 
 def autostart_path():
-    return config_home().parent / "autostart/fancontroller.desktop"
+    return _config_base() / "autostart/xiaoxin-tools.desktop"
 
 
 def set_autostart(enabled):
     path = autostart_path()
+    legacy = _legacy_autostart_path()
     if enabled:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"[Desktop Entry]\nType=Application\n"
@@ -221,6 +268,8 @@ def set_autostart(enabled):
                         f"Name[zh]=小新控制中心\n"
                         f"Name[zh_CN]=小新控制中心\n"
                         f"Name[zh_TW]=小新控制中心\n"
-                        "Exec=/usr/bin/fancontroller\nIcon=fancontroller\nTerminal=false\n")
+                        "Exec=/usr/bin/xiaoxin-tools\nIcon=xiaoxin-tools\nTerminal=false\n")
+        legacy.unlink(missing_ok=True)
     else:
         path.unlink(missing_ok=True)
+        legacy.unlink(missing_ok=True)

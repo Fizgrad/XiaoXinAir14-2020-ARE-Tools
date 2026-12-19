@@ -9,20 +9,20 @@ sys.dont_write_bytecode = True
 
 def main():
     try:
-        sys.path.insert(0, "/usr/lib/fancontroller")
-        from fancontroller.i18n import tr
+        sys.path.insert(0, "/usr/lib/xiaoxin-tools")
+        from xiaoxin_tools.i18n import tr
 
         if os.geteuid() != 0:
             raise PermissionError(tr("请通过 pkexec 运行硬件设置助手",
                                      "Run the hardware settings helper through pkexec"))
         session = sys.argv[1:] == ["--session"]
         if not session and len(sys.argv) != 3:
-            raise ValueError(tr("用法：fancontroller-helper CONTROL VALUE 或 --session",
-                                "Usage: fancontroller-helper CONTROL VALUE or --session"))
-        from fancontroller.backend import Backend
+            raise ValueError(tr("用法：xiaoxin-tools-helper CONTROL VALUE 或 --session",
+                                "Usage: xiaoxin-tools-helper CONTROL VALUE or --session"))
+        from xiaoxin_tools.backend import Backend
 
         if session:
-            from fancontroller.control_server import serve
+            from xiaoxin_tools.control_server import serve
 
             return serve(Backend(), sys.stdin.buffer, sys.stdout)
         result = Backend().set_control(sys.argv[1], sys.argv[2])

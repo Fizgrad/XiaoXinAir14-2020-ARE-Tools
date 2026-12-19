@@ -1,10 +1,12 @@
-Package: fancontroller
+Package: xiaoxin-tools
 Version: @VERSION@
 Section: utils
 Priority: optional
 Architecture: all
 Maintainer: Fizgrad <Fizgrad@users.noreply.github.com>
 Depends: python3 (>= 3.10), python3-gi, python3-cairo, python3-gi-cairo, gir1.2-gtk-3.0, pkexec
+Breaks: fancontroller (<< 1.5.0)
+Replaces: fancontroller (<< 1.5.0)
 Homepage: https://github.com/Fizgrad/XiaoXinAir14-2020-ARE-Tools
 Description: XiaoXin Control Center for Lenovo laptop hardware on Linux
  Native GTK application for hardware monitoring, battery information and

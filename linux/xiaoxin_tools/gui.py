@@ -395,7 +395,7 @@ class Window(Gtk.Window):
         area = monitor.get_workarea() if monitor else None
         self.set_default_size(*initial_window_size(area.width, area.height) if area else initial_window_size())
         self.set_position(Gtk.WindowPosition.CENTER)
-        self.set_icon_name("fancontroller")
+        self.set_icon_name("xiaoxin-tools")
         self.backend = Backend()
         self.control_session = ControlSession()
         self.settings = Settings()
@@ -1294,9 +1294,9 @@ class Window(Gtk.Window):
 
 
 def run(smoke_test=False):
-    GLib.set_prgname("fancontroller")
+    GLib.set_prgname("xiaoxin-tools")
     GLib.set_application_name(APP_NAME)
-    Gdk.set_program_class("fancontroller")
+    Gdk.set_program_class("xiaoxin-tools")
     ok, _ = Gtk.init_check()
     if not ok:
         raise RuntimeError(tr(

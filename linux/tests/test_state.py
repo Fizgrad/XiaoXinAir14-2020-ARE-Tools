@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from fancontroller.state import (Automation, BatteryHistory, Settings, process_names,
-                                 set_autostart)
+from xiaoxin_tools.state import (Automation, BatteryHistory, Settings, migrate_legacy_paths,
+                                 process_names, set_autostart)
 
 
 class StateTests(unittest.TestCase):
@@ -18,14 +18,39 @@ class StateTests(unittest.TestCase):
         self.settings = dict(automation=True, ac_profile="performance", battery_profile="low-power", applications=[])
 
     def test_autostart_entry_has_localized_names(self):
-        path = self.root / "autostart/fancontroller.desktop"
-        with patch("fancontroller.state.autostart_path", return_value=path):
+        path = self.root / "autostart/xiaoxin-tools.desktop"
+        with patch("xiaoxin_tools.state.autostart_path", return_value=path):
             set_autostart(True)
             content = path.read_text()
             self.assertIn("Name=XiaoXin Control Center\n", content)
             self.assertIn("Name[zh_CN]=小新控制中心\n", content)
+            self.assertIn("Exec=/usr/bin/xiaoxin-tools\n", content)
+            self.assertIn("Icon=xiaoxin-tools\n", content)
             set_autostart(False)
         self.assertFalse(path.exists())
+
+    def test_legacy_user_data_migrates_to_new_paths(self):
+        config = self.root / "config"
+        data = self.root / "data"
+        legacy_config = config / "fancontroller"
+        legacy_config.mkdir(parents=True)
+        (legacy_config / "settings.json").write_text('{"automation": true}\n')
+        legacy_history = data / "fancontroller/history"
+        legacy_history.mkdir(parents=True)
+        (legacy_history / "battery-2026-01-01.csv").write_text("time\n")
+        legacy_autostart = config / "autostart/fancontroller.desktop"
+        legacy_autostart.parent.mkdir(parents=True)
+        legacy_autostart.write_text("old\n")
+        with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(config),
+                                     "XDG_DATA_HOME": str(data)}):
+            migrate_legacy_paths()
+            self.assertEqual((config / "xiaoxin-tools/settings.json").read_text(),
+                             '{"automation": true}\n')
+            self.assertTrue((data / "xiaoxin-tools/history/battery-2026-01-01.csv").exists())
+            new_autostart = config / "autostart/xiaoxin-tools.desktop"
+            self.assertTrue(new_autostart.exists())
+            self.assertIn("Exec=/usr/bin/xiaoxin-tools\n", new_autostart.read_text())
+            self.assertFalse(legacy_autostart.exists())
 
     def test_corrupt_settings_use_defaults_without_writing(self):
         for content in ("not json", "[]", "null"):

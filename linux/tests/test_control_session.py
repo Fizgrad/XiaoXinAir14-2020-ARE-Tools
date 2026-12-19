@@ -10,8 +10,8 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
-from fancontroller import control_session as client
-from fancontroller.i18n import tr
+from xiaoxin_tools import control_session as client
+from xiaoxin_tools.i18n import tr
 
 
 REAL_POPEN = subprocess.Popen
