@@ -1,3 +1,16 @@
+fancontroller (1.4.7) unstable; urgency=medium
+
+  * Split the hardware inventory and health checks into separate tabs so
+    each view has dedicated space and clearer navigation.
+  * Present the hardware inventory as an expandable folder tree: category,
+    device, then individual status fields instead of crowded text rows.
+  * Preserve expansion state across inventory refreshes; search matches
+    categories, devices, fields and values, and expands matching branches.
+  * Show full details in tooltips, including long device values, while
+    keeping the 840x620 window, bilingual UI and existing controls.
+
+ -- Fizgrad <Fizgrad@users.noreply.github.com>  Sun, 20 Dec 2026 16:00:00 +0800
+
 fancontroller (1.4.6) unstable; urgency=medium
 
   * Show CPU governor, frequency limits, scaling driver and load average.

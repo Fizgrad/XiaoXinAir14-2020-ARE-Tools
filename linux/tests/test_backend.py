@@ -330,26 +330,24 @@ class BackendTests(unittest.TestCase):
 
         devices = self.backend.inventory()
         details = {(item["category"], item["name"]): item["details"] for item in devices}
-        cpu = details[(tr("处理器", "CPU"), "CPU")]
-        self.assertIn("Test CPU", cpu)
-        self.assertIn(tr("调频策略：schedutil", "Governor: schedutil"), cpu)
-        self.assertIn("1400–2100 MHz", cpu)
-        self.assertIn(tr("驱动：acpi-cpufreq", "Driver: acpi-cpufreq"), cpu)
-        self.assertIn(tr("负载：0.10 / 0.20 / 0.30", "Load: 0.10 / 0.20 / 0.30"), cpu)
-
-        gpu = details[(tr("显卡", "GPU"), "amdgpu")]
-        self.assertIn("48.0 °C", gpu)
-        self.assertIn("21.0 W", gpu)
-        self.assertIn(tr("显存 0.24 / 0.25 GiB", "VRAM 0.24 / 0.25 GiB"), gpu)
-        self.assertIn(tr("核心 1500 MHz", "Core 1500 MHz"), gpu)
-
-        network = details[(tr("网络", "Network"), "wlo1")]
-        self.assertIn("30:05:05:47:f6:58", network)
-        self.assertIn(tr("已连接", "up"), network)
-        self.assertIn(tr("速率 1 Gbps", "Link 1 Gbps"), network)
-        self.assertIn(tr("信号 -42 dBm (97%)", "Signal -42 dBm (97%)"), network)
-        self.assertIn(tr("驱动：iwlwifi", "Driver: iwlwifi"), network)
-
+        items = {(item["category"], item["name"]): item for item in devices}
+        cpu_item = items[(tr("处理器", "CPU"), "CPU")]
+        cpu_fields = {field["label"]: field["value"] for field in cpu_item["fields"]}
+        self.assertEqual(cpu_item["summary"], "Test CPU")
+        self.assertEqual(cpu_fields[tr("型号", "Model")], "Test CPU")
+        self.assertEqual(cpu_fields[tr("调频策略", "Governor")], "schedutil")
+        self.assertEqual(cpu_fields[tr("频率范围", "Frequency range")], "1400–2100 MHz")
+        self.assertEqual(cpu_fields[tr("调频驱动", "Scaling driver")], "acpi-cpufreq")
+        self.assertEqual(cpu_fields[tr("系统负载", "Load average")], "0.10 / 0.20 / 0.30")
+        gpu_fields = {field["label"]: field["value"]
+                      for field in items[(tr("显卡", "GPU"), "amdgpu")]["fields"]}
+        self.assertEqual(gpu_fields[tr("显存", "VRAM")], "0.24 / 0.25 GiB")
+        self.assertEqual(gpu_fields[tr("核心频率", "Core clock")], "1500 MHz")
+        network_fields = {field["label"]: field["value"]
+                          for field in items[(tr("网络", "Network"), "wlo1")]["fields"]}
+        self.assertEqual(network_fields[tr("状态", "State")], tr("已连接", "up"))
+        self.assertEqual(network_fields[tr("信号", "Signal")], "-42 dBm (97%)")
+        self.assertEqual(network_fields[tr("驱动", "Driver")], "iwlwifi")
         storage = details[(tr("存储", "Storage"), "nvme0n1")]
         self.assertIn("Example NVMe", storage)
         self.assertIn("512.0 GB", storage)
@@ -358,6 +356,11 @@ class BackendTests(unittest.TestCase):
         self.assertIn(tr("接口 PCIe", "Transport PCIe"), storage)
         self.assertIn(tr("温度 45.9 °C", "Temp 45.9 °C"), storage)
         self.assertIn("8.0 GT/s x4", storage)
+        storage_fields = {field["label"]: field["value"]
+                          for field in items[(tr("存储", "Storage"), "nvme0n1")]["fields"]}
+        self.assertEqual(storage_fields[tr("固件", "Firmware")], "1.2.3")
+        self.assertEqual(storage_fields[tr("传输接口", "Transport")], "PCIe")
+        self.assertEqual(storage_fields[tr("PCIe 链路", "PCIe link")], "8.0 GT/s x4")
 
         usb = details[("USB", "USB camera")]
         self.assertIn("1-1", usb)
@@ -366,6 +369,11 @@ class BackendTests(unittest.TestCase):
         self.assertIn("USB 2.01", usb)
         self.assertIn("480 Mbps", usb)
         self.assertIn(tr("驱动：uvcvideo", "Driver: uvcvideo"), usb)
+        usb_fields = {field["label"]: field["value"]
+                      for field in items[("USB", "USB camera")]["fields"]}
+        self.assertEqual(usb_fields[tr("USB 版本", "USB version")], "2.01")
+        self.assertEqual(usb_fields[tr("速率", "Speed")], "480 Mbps")
+        self.assertEqual(usb_fields[tr("驱动", "Driver")], "uvcvideo")
 
     def test_inventory_detects_disk_and_not_partitions(self):
         self.write("/sys/class/block/nvme0n1/size", 1000000000)

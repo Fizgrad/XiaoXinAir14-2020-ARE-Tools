@@ -2,16 +2,16 @@
 
 联想小新 Air 14 2020 锐龙版（81YN）的硬件管理工具。
 
-- **Debian / Linux：1.4.6**，原生 Python 3 + GTK 3，支持 **Wayland 和 X11**。
+- **Debian / Linux：1.4.7**，原生 Python 3 + GTK 3，支持 **Wayland 和 X11**。
 - **Windows：1.3.3**，原有 WPF 版本保留。
 
 ## Debian 13 安装
 
-从 [Linux Releases](https://github.com/Fizgrad/XiaoXinAir14-2020-ARE-Tools/releases/tag/linux-v1.4.6) 下载 `fancontroller_1.4.6_all.deb` 和 `SHA256SUMS`，在下载目录运行：
+从 [Linux Releases](https://github.com/Fizgrad/XiaoXinAir14-2020-ARE-Tools/releases/tag/linux-v1.4.7) 下载 `fancontroller_1.4.7_all.deb` 和 `SHA256SUMS`，在下载目录运行：
 
 ```sh
 sha256sum -c SHA256SUMS
-sudo apt install ./fancontroller_1.4.6_all.deb
+sudo apt install ./fancontroller_1.4.7_all.deb
 fancontroller
 ```
 
@@ -29,7 +29,8 @@ fancontroller
 | 电池 | 电量、功率、容量、健康度、循环次数、电压、电池类型（如 Li-ion）和温度（如硬件提供）、养护充电；可选记录最近 30 天的电池 CSV 并导出。睡眠期间不采样，不推测睡眠放电。 |
 | 设备设置 | 点击开关或按钮直接设置 Fn 锁、USB 持续供电、键盘背光；使用 `ideapad_laptop` 和 LED 接口。不提供 Windows 独立 AC / 电池 USB 开关或背光闲置策略。 |
 | 自动场景 | 使用并排按钮选择电源场景模式；程序运行时根据电源和进程名切换散热模式，应用规则按顺序匹配。稳定 3 秒后切换、至少间隔 30 秒、手动操作优先 10 分钟。取消授权后需手动恢复自动切换。停用时保留当前模式。 |
-| 硬件与健康 | PCI、USB、网络、存储、显示器、音频、蓝牙清单，以及处理器调频和显卡实时状态；功能设备优先显示。CPU 显示调频策略、频率范围、驱动和负载；GPU 显示驱动、温度、功率、显存/GTT 和频率；网络显示状态、MAC、链路速率、Wi-Fi 信号与驱动；NVMe 显示型号、容量、固件、状态、温度、传输与 PCIe 链路；USB 显示版本、速率、厂商和驱动；PCI 设备显示友好厂商名、设备类别和驱动状态，主机桥、ISA 桥、IOMMU 等平台内部设备标记为“无需驱动”，功能设备显示驱动及 PCIe 链路速度。支持搜索及 JSON / HTML 本地导出；检查电池容量、当前温度和根文件系统空间。未执行 SMART 自检，磁盘健康显示暂无数据。 |
+| 硬件清单 | 独立选项卡，采用可展开／折叠的目录树：分类 → 设备 → 属性字段，避免把长信息堆在一行；支持搜索并自动展开匹配项，长文本悬停查看完整内容，可导出 JSON / HTML 报告。包含处理器、显卡、网络、存储、显示器、音频、蓝牙、USB 和 PCI；功能设备优先显示。CPU 显示型号、调频策略、频率范围、驱动和负载；GPU 显示利用率、温度、功率、显存/GTT 和频率；网络显示状态、MAC、链路速率、Wi-Fi 信号与驱动；NVMe 显示型号、容量、固件、状态、温度、传输与 PCIe 链路；USB 显示版本、速率、厂商和驱动；PCI 设备显示友好厂商名、设备类别和驱动状态，主机桥、ISA 桥、IOMMU 等平台内部设备标记为“无需驱动”，功能设备显示驱动及 PCIe 链路速度。 |
+| 健康检查 | 独立选项卡，检查电池容量、当前温度和根文件系统空间，分别显示正常、需关注和暂无数据。未执行需要管理员权限的 SMART 自检，磁盘健康如实显示暂无数据。 |
 | 登录启动 | 按用户保存 XDG Autostart 桌面入口，适用于 Wayland / X11。默认不启用自动场景或历史记录。 |
 | 除尘 | **暂不支持**。本机 `fan_mode` 返回 `133`，不属于 Linux 文档定义的 `0/1/2/4`；不沿用 Windows 指令，不尝试写入未知风扇模式。 |
 | 功耗预设 / EC | Windows 的 EnergyDrv、WinRing0、RyzenAdj 功耗预设和直接 EC 访问未移植。Linux 版本使用内核散热策略，不提供手动 PWM、直接 EC 写入或悬浮窗。 |
@@ -66,9 +67,9 @@ PYTHONPATH=linux /usr/bin/python3 -m unittest discover -s linux/tests -v
 sh tools/build-deb.sh
 ```
 
-构建需要 Python 3、`dpkg-deb`、`xz-utils`、Git 和基本命令行工具，无需 root 或网络。输出位于 `dist/fancontroller_1.4.6_all.deb` 和 `dist/SHA256SUMS`。构建使用 `SOURCE_DATE_EPOCH`（默认最后一次 Git 提交时间）；从无 Git 元数据的源码压缩包构建时，需显式设置此变量。相同源码及构建环境可复现字节相同的软件包。
+构建需要 Python 3、`dpkg-deb`、`xz-utils`、Git 和基本命令行工具，无需 root 或网络。输出位于 `dist/fancontroller_1.4.7_all.deb` 和 `dist/SHA256SUMS`。构建使用 `SOURCE_DATE_EPOCH`（默认最后一次 Git 提交时间）；从无 Git 元数据的源码压缩包构建时，需显式设置此变量。相同源码及构建环境可复现字节相同的软件包。
 
-`.github/workflows/debian.yml` 在 Debian 13 容器运行单元测试、重复构建校验、安装校验和 Weston 无头 **Wayland** 窗口测试。推送 `linux-v1.4.6` 标签后自动创建 Linux Release 并上传 `.deb` 和校验文件；Linux 标签与原有 Windows `v*` 标签分开。
+`.github/workflows/debian.yml` 在 Debian 13 容器运行单元测试、重复构建校验、安装校验和 Weston 无头 **Wayland** 窗口测试。推送 `linux-v1.4.7` 标签后自动创建 Linux Release 并上传 `.deb` 和校验文件；Linux 标签与原有 Windows `v*` 标签分开。
 
 Linux 接口依据：[ideapad-laptop ABI](https://github.com/torvalds/linux/blob/v6.12/Documentation/ABI/testing/sysfs-platform-ideapad-laptop)、[platform_profile ABI](https://github.com/torvalds/linux/blob/v6.12/Documentation/ABI/testing/sysfs-platform_profile)、[GTK Wayland 支持](https://docs.gtk.org/gtk3/wayland.html)。
 

@@ -4,7 +4,7 @@ set -eu
 umask 022
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-version=${VERSION:-1.4.6}
+version=${VERSION:-1.4.7}
 output_dir=${1:-"$project_dir/dist"}
 
 case "$version" in

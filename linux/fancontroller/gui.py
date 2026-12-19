@@ -259,6 +259,49 @@ def battery_extra(battery):
     return " · ".join(parts)
 
 
+def inventory_tree(inventory):
+    categories = []
+    by_title = {}
+    for index, item in enumerate(inventory):
+        category = str(item.get("category") or tr("其他", "Other"))
+        bucket = by_title.get(category)
+        if bucket is None:
+            bucket = {"title": category, "devices": []}
+            by_title[category] = bucket
+            categories.append(bucket)
+        fields = []
+        for field in item.get("fields") or []:
+            if isinstance(field, dict):
+                label, value = field.get("label", ""), field.get("value", "")
+            elif isinstance(field, (list, tuple)) and len(field) >= 2:
+                label, value = field[0], field[1]
+            else:
+                continue
+            label, value = str(label), str(value)
+            if label or value:
+                fields.append({"label": label, "value": value})
+        if not fields:
+            for part in str(item.get("details", "") or "").split(" · "):
+                part = part.strip()
+                if not part:
+                    continue
+                if "：" in part:
+                    label, value = part.split("：", 1)
+                elif ": " in part:
+                    label, value = part.split(": ", 1)
+                else:
+                    label, value = part, ""
+                fields.append({"label": label, "value": value})
+        bucket["devices"].append({
+            "name": str(item.get("name") or tr("未知设备", "Unknown device")),
+            "summary": str(item.get("summary") or ""),
+            "details": str(item.get("details") or ""),
+            "fields": fields,
+            "key": f"{category}:{index}",
+        })
+    return categories
+
+
 def label(text="", style=None, xalign=0):
     widget = Gtk.Label(label=text)
     widget.set_xalign(xalign)
@@ -372,6 +415,10 @@ class Window(Gtk.Window):
         self.control_handlers = []
         self.control_signature = None
         self.inventory_signature = None
+        self.inventory_expanded = set()
+        self.inventory_built = False
+        self.inventory_syncing = False
+        self.inventory_total = 0
         self.connect("destroy", self.on_close)
 
         header = Gtk.HeaderBar(title=APP_NAME)
@@ -405,11 +452,12 @@ class Window(Gtk.Window):
         self.pages = {}
         for name, title in (("dashboard", tr("仪表盘", "Dashboard")),
                             ("controls", tr("设备控制", "Controls")),
-                            ("hardware", tr("硬件健康", "Hardware")),
+                            ("inventory", tr("硬件清单", "Hardware")),
+                            ("health", tr("健康检查", "Health")),
                             ("settings", tr("设置", "Settings"))):
             content = box(12)
             content.set_border_width(14)
-            if name == "hardware":
+            if name == "inventory":
                 container = content
             else:
                 scroll = Gtk.ScrolledWindow()
@@ -423,7 +471,8 @@ class Window(Gtk.Window):
             self.pages[name] = content
         self.make_dashboard()
         self.make_controls()
-        self.make_hardware()
+        self.make_inventory()
+        self.make_health()
         self.make_settings()
         self.show_all()
         if self.settings.error:
@@ -533,17 +582,20 @@ class Window(Gtk.Window):
             "row-sub", 52), False, False, 0)
         page.pack_start(hint, False, False, 0)
 
-    def make_hardware(self):
-        page = self.pages["hardware"]
-        self.search = Gtk.SearchEntry(placeholder_text=tr("搜索设备、分类或型号",
-                                                          "Search devices, categories or models"))
-        self.search.set_size_request(260, -1)
+    def make_inventory(self):
+        page = self.pages["inventory"]
+        self.search = Gtk.SearchEntry(placeholder_text=tr("搜索设备、分类或属性",
+                                                          "Search devices, categories or fields"))
+        self.search.set_size_request(240, -1)
+        self.search.set_tooltip_text(tr("搜索设备、分类、属性或值",
+                                        "Search devices, categories, fields or values"))
         self.search.connect("search-changed", self.filter_inventory)
         self.inventory_count = label("", "section-subtitle")
         hardware = section(tr("硬件清单", "Hardware Inventory"), page,
                            subtitle=self.inventory_count, accessory=self.search,
                            spacing=10, expand=True)
-        self.inventory = Gtk.ListStore(str, str, str)
+        # Columns: stable key, row kind, font weight, item, value, tooltip.
+        self.inventory = Gtk.TreeStore(str, str, int, str, str, str)
         self.filtered = self.inventory.filter_new()
         self.filtered.set_visible_func(self.inventory_visible)
         tree = Gtk.TreeView(model=self.filtered)
@@ -551,18 +603,23 @@ class Window(Gtk.Window):
         tree.set_headers_visible(True)
         tree.set_enable_search(False)
         tree.set_activate_on_single_click(False)
-        tree.set_tooltip_column(2)
-        for i, (title, width, expand) in enumerate(((tr("分类", "Category"), 88, False),
-                                                   (tr("设备", "Device"), 150, False),
-                                                   (tr("详情", "Details"), 0, True))):
+        tree.set_show_expanders(True)
+        tree.set_level_indentation(16)
+        tree.set_tooltip_column(5)
+        tree.connect("row-activated", self.toggle_inventory_row)
+        tree.connect("row-expanded", self.on_inventory_row_toggled)
+        tree.connect("row-collapsed", self.on_inventory_row_toggled)
+        for title, index, expand, width in ((tr("目录", "Item"), 3, False, 250),
+                                            (tr("信息", "Details"), 4, True, 0)):
             cell = Gtk.CellRendererText()
-            cell.set_property("ypad", 6)
+            cell.set_property("ypad", 5)
             cell.set_property("xpad", 6)
-            column = Gtk.TreeViewColumn(title, cell, text=i)
+            cell.set_property("ellipsize", Pango.EllipsizeMode.END)
+            column = Gtk.TreeViewColumn(title, cell, text=index, weight=2)
             column.set_resizable(True)
             if expand:
                 column.set_expand(True)
-                column.set_min_width(240)
+                column.set_min_width(280)
             else:
                 column.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
                 column.set_fixed_width(width)
@@ -572,7 +629,8 @@ class Window(Gtk.Window):
         tree_scroll.set_shadow_type(Gtk.ShadowType.NONE)
         tree_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         tree_scroll.add(tree)
-        self.inventory_empty = label(tr("没有匹配的设备", "No matching devices"), "dim-label", xalign=0.5)
+        self.inventory_empty = label(tr("没有匹配的设备", "No matching devices"),
+                                     "dim-label", xalign=0.5)
         self.inventory_empty.set_halign(Gtk.Align.CENTER)
         self.inventory_empty.set_valign(Gtk.Align.CENTER)
         self.inventory_empty.set_no_show_all(True)
@@ -580,9 +638,17 @@ class Window(Gtk.Window):
         overlay.add(tree_scroll)
         overlay.add_overlay(self.inventory_empty)
         hardware.pack_start(overlay, True, True, 0)
+
+    def make_health(self):
+        page = self.pages["health"]
         health = section(tr("健康检查", "Health Check"), page, spacing=6)
         self.health_box = box(2)
         health.pack_start(self.health_box, False, False, 0)
+        health.pack_start(wrapped(
+            tr("基于内核可读传感器、电池和文件系统信息；磁盘 SMART 自检未执行时如实显示暂无数据。",
+               "Based on kernel-readable sensors, battery and filesystem data; disk SMART "
+               "is shown as unavailable when diagnostics have not been run."),
+            "caption", 64), False, False, 0)
 
     def make_settings(self):
         page = self.pages["settings"]
@@ -870,9 +936,102 @@ class Window(Gtk.Window):
             self.health_box.pack_start(row, False, False, 0)
         self.health_box.show_all()
 
+    def inventory_children(self, model, parent=None):
+        iterator = model.get_iter_first() if parent is None else model.iter_children(parent)
+        while iterator is not None:
+            yield iterator
+            iterator = model.iter_next(iterator)
+
+    def restore_inventory_expansion(self):
+        def walk(parent=None):
+            for iterator in self.inventory_children(self.filtered, parent):
+                key = self.filtered.get_value(iterator, 0)
+                if key in self.inventory_expanded and self.filtered.iter_has_child(iterator):
+                    self.inventory_tree.expand_row(self.filtered.get_path(iterator), False)
+                walk(iterator)
+        walk()
+
+    def populate_inventory(self, inventory):
+        self.inventory_syncing = True
+        try:
+            self.inventory.clear()
+            categories = inventory_tree(inventory)
+            self.inventory_total = 0
+            for category in categories:
+                devices = category["devices"]
+                self.inventory_total += len(devices)
+                category_count = tr(
+                    f"{len(devices)} 项",
+                    f"{len(devices)} {'item' if len(devices) == 1 else 'items'}")
+                category_key = f"category|{category['title']}"
+                category_iter = self.inventory.append(None, [
+                    category_key, "category", 700, category["title"], category_count,
+                    f"{category['title']} · {category_count}"])
+                for index, device in enumerate(devices):
+                    device_key = f"device|{category['title']}|{index}"
+                    device_iter = self.inventory.append(category_iter, [
+                        device_key, "device", 600, device["name"], device["summary"],
+                        device["details"] or device["summary"] or device["name"]])
+                    for field_index, field in enumerate(device["fields"]):
+                        self.inventory.append(device_iter, [
+                            f"field|{category['title']}|{index}|{field_index}", "field", 400,
+                            field["label"], field["value"],
+                            field["value"] or field["label"] or device["details"]])
+            self.filtered.refilter()
+            if not self.inventory_built:
+                self.inventory_built = True
+                for iterator in self.inventory_children(self.filtered):
+                    if self.filtered.iter_has_child(iterator):
+                        self.inventory_expanded.add(self.filtered.get_value(iterator, 0))
+            self.inventory_tree.collapse_all()
+            self.restore_inventory_expansion()
+            if self.search.get_text().strip():
+                self.inventory_tree.expand_all()
+        finally:
+            self.inventory_syncing = False
+        self.update_inventory_empty()
+        self.update_inventory_count()
+
+    def update_inventory_count(self):
+        total = self.inventory_total
+        if self.search.get_text().strip():
+            visible = self.visible_inventory_devices()
+            self.inventory_count.set_text(tr(
+                f"显示 {visible} / {total} 项",
+                f"Showing {visible} of {total} {'item' if total == 1 else 'items'}"))
+        else:
+            self.inventory_count.set_text(tr(
+                f"共 {total} 项", f"{total} {'item' if total == 1 else 'items'}"))
+
+    def visible_inventory_devices(self, parent=None):
+        count = 0
+        for iterator in self.inventory_children(self.filtered, parent):
+            if self.filtered.get_value(iterator, 1) == "device":
+                count += 1
+            count += self.visible_inventory_devices(iterator)
+        return count
+
     def update_inventory_empty(self):
         empty = self.filtered.get_iter_first() is None
         self.inventory_empty.set_visible(empty)
+
+    def toggle_inventory_row(self, tree, path, _column):
+        if tree.row_expanded(path):
+            tree.collapse_row(path)
+        elif self.filtered.iter_has_child(self.filtered.get_iter(path)):
+            tree.expand_row(path, False)
+
+    def on_inventory_row_toggled(self, tree, _iterator, path):
+        if self.inventory_syncing or self.search.get_text().strip():
+            return
+        iterator = self.filtered.get_iter(path)
+        if iterator is None:
+            return
+        key = self.filtered.get_value(iterator, 0)
+        if tree.row_expanded(path):
+            self.inventory_expanded.add(key)
+        else:
+            self.inventory_expanded.discard(key)
 
     def update(self, data, processes):
         self.polling = False
@@ -907,12 +1066,7 @@ class Window(Gtk.Window):
         signature = json.dumps(inventory, sort_keys=True, ensure_ascii=False)
         if signature != self.inventory_signature:
             self.inventory_signature = signature
-            self.inventory.clear()
-            for item in inventory:
-                self.inventory.append([str(item.get(k, "")) for k in ("category", "name", "details")])
-            self.inventory_count.set_text(tr(f"共 {len(inventory)} 项",
-                                              f"{len(inventory)} {'item' if len(inventory) == 1 else 'items'}"))
-            self.update_inventory_empty()
+            self.populate_inventory(inventory)
 
         controls_signature = json.dumps(data["controls"], sort_keys=True)
         if controls_signature != self.control_signature and not self.busy:
@@ -1044,13 +1198,48 @@ class Window(Gtk.Window):
         self.poll()
         return False
 
+    @staticmethod
+    def _inventory_matches(model, iterator, query):
+        title = model.get_value(iterator, 3) or ""
+        value = model.get_value(iterator, 4) or ""
+        tooltip = model.get_value(iterator, 5) or ""
+        return query in f"{title} {value} {tooltip}".casefold()
+
+    def _inventory_descendant_matches(self, model, iterator, query):
+        for child in self.inventory_children(model, iterator):
+            if self._inventory_matches(model, child, query):
+                return True
+            if self._inventory_descendant_matches(model, child, query):
+                return True
+        return False
+
     def inventory_visible(self, model, iterator, _):
-        query = self.search.get_text().casefold()
-        return query in " ".join(model[iterator]).casefold()
+        query = self.search.get_text().strip().casefold()
+        if not query:
+            return True
+        if self._inventory_matches(model, iterator, query):
+            return True
+        parent = model.iter_parent(iterator)
+        while parent is not None:
+            if self._inventory_matches(model, parent, query):
+                return True
+            parent = model.iter_parent(parent)
+        return self._inventory_descendant_matches(model, iterator, query)
 
     def filter_inventory(self, _):
         self.filtered.refilter()
+        query = self.search.get_text().strip()
+        self.inventory_syncing = True
+        try:
+            if query:
+                self.inventory_tree.expand_all()
+            else:
+                self.inventory_tree.collapse_all()
+                self.restore_inventory_expansion()
+        finally:
+            self.inventory_syncing = False
         self.update_inventory_empty()
+        self.update_inventory_count()
 
     def choose_file(self, title, default):
         dialog = Gtk.FileChooserDialog(title=title, parent=self, action=Gtk.FileChooserAction.SAVE)

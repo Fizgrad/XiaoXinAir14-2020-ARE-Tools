@@ -48,7 +48,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          test "$RELEASE_TAG" = "linux-v1.4.6"
+          test "$RELEASE_TAG" = "linux-v1.4.7"
       - name: Build reproducible package
         run: |
           sh tools/build-deb.sh
@@ -57,7 +57,7 @@ jobs:
           cmp /tmp/expected-checksums dist/SHA256SUMS
       - name: Verify installed command
         run: |
-          dpkg -i dist/fancontroller_1.4.6_all.deb
+          dpkg -i dist/fancontroller_1.4.7_all.deb
           fancontroller --help
           fancontroller --json > /tmp/fancontroller-status.json
           python3 -c 'import json; data=json.load(open("/tmp/fancontroller-status.json")); assert "identity" in data and "controls" in data'
@@ -105,11 +105,13 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
-          name: XiaoXin Control Center 1.4.6 for Debian
+          name: XiaoXin Control Center 1.4.7 for Debian
           body: |
-            小新控制中心 1.4.6：面向 Debian 13 的原生 GTK 3 硬件管理工具，支持 Wayland 和 X11。
+            小新控制中心 1.4.7：面向 Debian 13 的原生 GTK 3 硬件管理工具，支持 Wayland 和 X11。
 
             - 完整中英文界面：系统语言为中文时 GUI、CLI 帮助/输出、对话框、运行状态和错误提示均显示中文；英文系统显示英文。
+            - 界面结构更清晰：硬件清单与健康检查拆分为两个独立选项卡，各自拥有独立空间。
+            - 硬件清单目录树：按“分类 → 设备 → 属性”分层展示，可展开／折叠，避免长信息挤在一行；刷新时保留展开状态，搜索会匹配分类、设备、属性与值并自动展开结果，长内容可悬停查看。
             - 硬件清单更准确：PCI 设备显示友好厂商名和设备类别；主机桥、ISA 桥、IOMMU 等平台内部设备标记为“无需驱动”，功能设备显示驱动和 PCIe 链路速度。
             - 硬件状态更完整：CPU 调频策略、频率范围、驱动与负载；GPU 温度、功率、显存/GTT 与频率；Wi-Fi 信号与链路速率；NVMe 固件、状态、温度与 PCIe 链路；USB 版本/速率/驱动；电池类型、电压与温度（如硬件提供）。
             - 实时卡片更清晰：CPU 指标卡显示温度、频率与调频策略，GPU 卡显示温度、功率与频率，悬停可查看完整硬件详情。
@@ -117,14 +119,14 @@ jobs:
             - 内核支持的散热模式、养护充电、Fn 锁、USB 供电与键盘背光控制。
             - GUI 每次运行首次修改硬件时授权一次，关闭程序即结束授权会话。
             - 硬件清单、健康信息、报告导出与可选电池历史记录。
-            - 重排设备控制、硬件健康与设置页面，统一顶栏控件尺寸。
+            - 重排设备控制与设置页面，统一顶栏控件尺寸。
             - 保持 Python 3.10 最低要求，兼容 Ubuntu 22.04；默认窗口 840x620，无新增依赖。
 
-            下载 `fancontroller_1.4.6_all.deb` 和 `SHA256SUMS`，在下载目录执行：
+            下载 `fancontroller_1.4.7_all.deb` 和 `SHA256SUMS`，在下载目录执行：
 
             ```sh
             sha256sum -c SHA256SUMS
-            sudo apt install ./fancontroller_1.4.6_all.deb
+            sudo apt install ./fancontroller_1.4.7_all.deb
             fancontroller
             ```
 

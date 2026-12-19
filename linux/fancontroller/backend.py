@@ -609,80 +609,133 @@ class Backend:
                 f"Hardware readback mismatch: requested {value!r}, received {actual!r}"))
         return actual
 
-    def _cpu_inventory_details(self, metrics: dict) -> str:
-        parts = []
-        if metrics.get("cpu_model"):
-            parts.append(str(metrics["cpu_model"]))
+    @staticmethod
+    def _field_entries(entries):
+        fields = [{"label": label, "value": value} for label, value, _ in entries]
+        return fields, " · ".join(detail for _, _, detail in entries)
+
+    @staticmethod
+    def _memory_usage_text(used, total):
+        if used is not None and total is not None:
+            return f"{used:.2f} / {total:.2f} GiB"
+        value = used if used is not None else total
+        return f"{value:.2f} GiB" if value is not None else None
+
+    def _cpu_inventory_data(self, metrics: dict):
+        entries = []
+        model = metrics.get("cpu_model")
+        if model:
+            entries.append((tr("型号", "Model"), str(model), str(model)))
         governor = metrics.get("cpu_governor")
         if governor:
-            parts.append(tr(f"调频策略：{governor}", f"Governor: {governor}"))
+            entries.append((tr("调频策略", "Governor"), governor,
+                            tr(f"调频策略：{governor}", f"Governor: {governor}")))
         min_mhz, max_mhz = metrics.get("cpu_min_mhz"), metrics.get("cpu_max_mhz")
         if min_mhz is not None and max_mhz is not None:
-            parts.append(f"{min_mhz:.0f}–{max_mhz:.0f} MHz")
+            frequency_range = f"{min_mhz:.0f}–{max_mhz:.0f} MHz"
         elif min_mhz is not None or max_mhz is not None:
-            parts.append(f"{min_mhz if min_mhz is not None else max_mhz:.0f} MHz")
+            frequency_range = f"{min_mhz if min_mhz is not None else max_mhz:.0f} MHz"
+        else:
+            frequency_range = None
+        if frequency_range:
+            entries.append((tr("频率范围", "Frequency range"), frequency_range,
+                            frequency_range))
         driver = metrics.get("cpu_scaling_driver")
         if driver:
-            parts.append(tr(f"驱动：{driver}", f"Driver: {driver}"))
+            entries.append((tr("调频驱动", "Scaling driver"), driver,
+                            tr(f"驱动：{driver}", f"Driver: {driver}")))
         load = metrics.get("cpu_load")
         if isinstance(load, (list, tuple)) and len(load) >= 3:
-            parts.append(tr(f"负载：{load[0]:.2f} / {load[1]:.2f} / {load[2]:.2f}",
-                            f"Load: {load[0]:.2f} / {load[1]:.2f} / {load[2]:.2f}"))
-        return " · ".join(parts)
+            load_text = f"{load[0]:.2f} / {load[1]:.2f} / {load[2]:.2f}"
+            entries.append((tr("系统负载", "Load average"), load_text,
+                            tr(f"负载：{load_text}", f"Load: {load_text}")))
+        fields, details = self._field_entries(entries)
+        return fields, str(model) if model else "", details
 
-    def _gpu_inventory_details(self, metrics: dict) -> str:
-        parts = []
+    def _gpu_inventory_data(self, metrics: dict):
+        entries = []
+        usage = metrics.get("gpu_percent")
+        if usage is not None:
+            text = f"{usage:.1f}%"
+            entries.append((tr("利用率", "Usage"), text,
+                            tr(f"利用率 {text}", f"Usage {text}")))
         temperature = metrics.get("gpu_temp_celsius")
         if temperature is not None:
-            parts.append(f"{temperature:.1f} °C")
+            text = f"{temperature:.1f} °C"
+            entries.append((tr("温度", "Temperature"), text, text))
         power = metrics.get("gpu_power_w")
         if power is not None:
-            parts.append(f"{power:.1f} W")
-        vram_used, vram_total = metrics.get("gpu_vram_used_gib"), metrics.get("gpu_vram_total_gib")
-        if vram_used is not None or vram_total is not None:
-            if vram_used is not None and vram_total is not None:
-                parts.append(tr(f"显存 {vram_used:.2f} / {vram_total:.2f} GiB",
-                                f"VRAM {vram_used:.2f} / {vram_total:.2f} GiB"))
-            else:
-                value = vram_used if vram_used is not None else vram_total
-                parts.append(tr(f"显存 {value:.2f} GiB", f"VRAM {value:.2f} GiB"))
-        gtt_used, gtt_total = metrics.get("gpu_gtt_used_gib"), metrics.get("gpu_gtt_total_gib")
-        if gtt_used is not None or gtt_total is not None:
-            if gtt_used is not None and gtt_total is not None:
-                parts.append(f"GTT {gtt_used:.2f} / {gtt_total:.2f} GiB")
-            else:
-                value = gtt_used if gtt_used is not None else gtt_total
-                parts.append(f"GTT {value:.2f} GiB")
+            text = f"{power:.1f} W"
+            entries.append((tr("功率", "Power"), text, text))
+        vram = self._memory_usage_text(metrics.get("gpu_vram_used_gib"),
+                                       metrics.get("gpu_vram_total_gib"))
+        if vram:
+            entries.append((tr("显存", "VRAM"), vram,
+                            tr(f"显存 {vram}", f"VRAM {vram}")))
+        gtt = self._memory_usage_text(metrics.get("gpu_gtt_used_gib"),
+                                      metrics.get("gpu_gtt_total_gib"))
+        if gtt:
+            entries.append(("GTT", gtt, f"GTT {gtt}"))
         sclk = metrics.get("gpu_sclk_mhz")
         if sclk is not None:
-            parts.append(tr(f"核心 {sclk:.0f} MHz", f"Core {sclk:.0f} MHz"))
+            text = f"{sclk:.0f} MHz"
+            entries.append((tr("核心频率", "Core clock"), text,
+                            tr(f"核心 {text}", f"Core {text}")))
         mclk = metrics.get("gpu_mclk_mhz")
         if mclk is not None:
-            parts.append(tr(f"显存频率 {mclk:.0f} MHz", f"VRAM clock {mclk:.0f} MHz"))
-        return " · ".join(parts)
+            text = f"{mclk:.0f} MHz"
+            entries.append((tr("显存频率", "VRAM clock"), text,
+                            tr(f"显存频率 {text}", f"VRAM clock {text}")))
+        fields, details = self._field_entries(entries)
+        summary_parts = []
+        if temperature is not None:
+            summary_parts.append(f"{temperature:.1f} °C")
+        if power is not None:
+            summary_parts.append(f"{power:.1f} W")
+        if not summary_parts and usage is not None:
+            summary_parts.append(f"{usage:.1f}%")
+        return fields, " · ".join(summary_parts), details
 
-    def _network_inventory_details(self, interface: Path, wireless: dict | None) -> str:
-        parts = [self._read(interface / "address", "?")]
-        state = self._read(interface / "operstate")
-        parts.append(self._network_state_label(state))
+    def _network_inventory_data(self, interface: Path, wireless: dict | None):
+        entries = []
+        address = self._read(interface / "address", "?")
+        if address:
+            entries.append((tr("MAC 地址", "MAC address"), address, address))
+        state = self._network_state_label(self._read(interface / "operstate"))
+        entries.append((tr("状态", "State"), state, state))
         speed = self._number(interface / "speed")
+        speed_label = None
         if speed is not None and speed > 0:
-            rate = self._rate_label(speed)
-            parts.append(tr(f"速率 {rate}", f"Link {rate}"))
+            speed_label = self._rate_label(speed)
+            entries.append((tr("链路速率", "Link speed"), speed_label,
+                            tr(f"速率 {speed_label}", f"Link {speed_label}")))
+        signal_text = None
         signal = wireless or {}
         level = signal.get("level_dbm")
         quality = signal.get("quality_percent")
         if level is not None and quality is not None:
-            parts.append(tr(f"信号 {level} dBm ({quality}%)",
-                            f"Signal {level} dBm ({quality}%)"))
+            signal_text = f"{level} dBm ({quality}%)"
+            entries.append((tr("信号", "Signal"), signal_text,
+                            tr(f"信号 {signal_text}", f"Signal {signal_text}")))
         elif level is not None:
-            parts.append(tr(f"信号 {level} dBm", f"Signal {level} dBm"))
+            signal_text = f"{level} dBm"
+            entries.append((tr("信号", "Signal"), signal_text,
+                            tr(f"信号 {signal_text}", f"Signal {signal_text}")))
         elif quality is not None:
-            parts.append(tr(f"信号质量 {quality}%", f"Signal quality {quality}%"))
+            signal_text = f"{quality}%"
+            entries.append((tr("信号质量", "Signal quality"), signal_text,
+                            tr(f"信号质量 {signal_text}", f"Signal quality {signal_text}")))
         driver = self._driver_name(interface / "device")
         if driver:
-            parts.append(tr(f"驱动：{driver}", f"Driver: {driver}"))
-        return " · ".join(parts)
+            entries.append((tr("驱动", "Driver"), driver,
+                            tr(f"驱动：{driver}", f"Driver: {driver}")))
+        fields, details = self._field_entries(entries)
+        summary_parts = [state]
+        if speed_label:
+            summary_parts.append(speed_label)
+        if signal_text:
+            summary_parts.append(signal_text)
+        return fields, " · ".join(summary_parts), details
 
     def _storage_temperature(self, controller: Path) -> float | None:
         hwmons = self._glob(controller, "hwmon*") + self._glob(controller / "hwmon", "hwmon*")
@@ -693,34 +746,42 @@ class Backend:
                     return round(value, 1)
         return None
 
-    def _storage_inventory_details(self, device: Path) -> str:
+    def _storage_inventory_data(self, device: Path):
         controller = device / "device"
-        parts = []
+        entries = []
         model = self._read(controller / "model", "")
         if model:
-            parts.append(model)
+            entries.append((tr("型号", "Model"), model, model))
         sectors = self._number(device / "size")
-        parts.append(f"{sectors * 512 / 1e9:.1f} GB" if sectors is not None
-                     else tr("容量未知", "Size unknown"))
+        size_label = (f"{sectors * 512 / 1e9:.1f} GB" if sectors is not None
+                      else tr("容量未知", "Size unknown"))
+        entries.append((tr("容量", "Capacity"), size_label, size_label))
         firmware = self._read(controller / "firmware_rev") or self._read(controller / "rev")
         if firmware:
-            parts.append(tr(f"固件：{firmware}", f"Firmware: {firmware}"))
+            entries.append((tr("固件", "Firmware"), firmware,
+                            tr(f"固件：{firmware}", f"Firmware: {firmware}")))
         state = self._read(controller / "state")
         if state:
             label = self._storage_state_label(state)
-            parts.append(tr(f"状态：{label}", f"State: {label}"))
+            entries.append((tr("状态", "State"), label,
+                            tr(f"状态：{label}", f"State: {label}")))
         transport = self._read(controller / "transport")
         if transport:
             label = ("PCIe" if transport.casefold() == "pcie"
                      else transport.upper() if len(transport) <= 4 else transport)
-            parts.append(tr(f"接口 {label}", f"Transport {label}"))
+            entries.append((tr("传输接口", "Transport"), label,
+                            tr(f"接口 {label}", f"Transport {label}")))
         temperature = self._storage_temperature(controller)
         if temperature is not None:
-            parts.append(tr(f"温度 {temperature:.1f} °C", f"Temp {temperature:.1f} °C"))
+            text = f"{temperature:.1f} °C"
+            entries.append((tr("温度", "Temperature"), text,
+                            tr(f"温度 {text}", f"Temp {text}")))
         link = self._pci_link(controller / "device")
         if link:
-            parts.append(link)
-        return " · ".join(parts)
+            entries.append((tr("PCIe 链路", "PCIe link"), link, link))
+        fields, details = self._field_entries(entries)
+        summary = " · ".join(part for part in (model, size_label) if part)
+        return fields, summary, details
 
     def _usb_driver_name(self, device: Path) -> str | None:
         for interface in self._glob(device.parent, f"{device.name}:*"):
@@ -729,21 +790,98 @@ class Backend:
                 return driver
         return self._driver_name(device)
 
-    def _usb_inventory_details(self, device: Path, vendor: str, product: str) -> str:
-        parts = [device.name, f"{vendor}:{product}"]
+    def _usb_inventory_data(self, device: Path, vendor: str, product: str):
+        entries = [
+            (tr("设备路径", "Device path"), device.name, device.name),
+            (tr("设备 ID", "Device ID"), f"{vendor}:{product}", f"{vendor}:{product}"),
+        ]
         manufacturer = self._read(device / "manufacturer")
         if manufacturer:
-            parts.append(manufacturer)
+            entries.append((tr("制造商", "Manufacturer"), manufacturer, manufacturer))
         version = self._read(device / "version")
         if version:
-            parts.append(f"USB {version}")
+            entries.append((tr("USB 版本", "USB version"), version, f"USB {version}"))
         speed = self._number(device / "speed")
+        speed_label = None
         if speed is not None and speed > 0:
-            parts.append(self._rate_label(speed))
+            speed_label = self._rate_label(speed)
+            entries.append((tr("速率", "Speed"), speed_label, speed_label))
         driver = self._usb_driver_name(device)
         if driver:
-            parts.append(tr(f"驱动：{driver}", f"Driver: {driver}"))
-        return " · ".join(parts)
+            entries.append((tr("驱动", "Driver"), driver,
+                            tr(f"驱动：{driver}", f"Driver: {driver}")))
+        fields, details = self._field_entries(entries)
+        summary_parts = [device.name, f"{vendor}:{product}"]
+        if speed_label:
+            summary_parts.append(speed_label)
+        return fields, " · ".join(summary_parts), details
+
+    def _display_inventory_data(self, connector: Path):
+        modes = (self._read(connector / "modes", "") or "").splitlines()
+        listed = ", ".join(modes[:6])
+        connected = tr("已连接", "Connected")
+        entries = [(tr("状态", "State"), connected, connected)]
+        if listed:
+            entries.append((tr("支持模式", "Supported modes"), listed, listed))
+        fields, details = self._field_entries(entries)
+        return fields, modes[0] if modes else connected, details
+
+    def _audio_inventory_data(self, card: Path):
+        card_id = self._read(card / "id", tr("未知", "Unknown"))
+        entries = [(tr("名称", "Name"), card_id, card_id)]
+        fields, details = self._field_entries(entries)
+        return fields, card_id, details
+
+    def _bluetooth_inventory_data(self, adapter: Path):
+        address = self._read(adapter / "address")
+        if address:
+            entries = [(tr("地址", "Address"), address, address)]
+            summary = address
+        else:
+            detected = tr("已检测到蓝牙适配器", "Bluetooth adapter detected")
+            entries = [(tr("状态", "Status"), detected, detected)]
+            summary = detected
+        fields, details = self._field_entries(entries)
+        return fields, summary, details
+
+    def _pci_inventory_data(self, device: Path):
+        vendor = self._read(device / "vendor", "?")
+        product = self._read(device / "device", "?")
+        device_class = self._read(device / "class", "?")
+        vendor_label = self._pci_vendor_label(vendor, product)
+        class_name = self._pci_class_name(device_class)
+        class_value = (f"{class_name} ({device_class})"
+                       if device_class not in (None, "?") else class_name)
+        driver = self._driver_name(device)
+        if driver:
+            driver_value = driver
+            driver_status = tr(f"驱动：{driver}", f"Driver: {driver}")
+            summary_driver = driver_status
+        elif (device_class or "").casefold() in _PCI_PLATFORM_CLASSES:
+            driver_value = tr("平台内部设备（无需驱动）",
+                              "Platform device (no driver needed)")
+            driver_status = driver_value
+            summary_driver = tr("无需驱动", "No driver needed")
+        else:
+            driver_value = driver_status = tr("未绑定驱动", "No driver bound")
+            summary_driver = driver_value
+        entries = [
+            (tr("厂商与设备", "Vendor & device"), vendor_label, vendor_label),
+            (tr("设备类别", "Class"), class_value, class_value),
+            (tr("驱动", "Driver"), driver_value, driver_status),
+        ]
+        link = self._pci_link(device)
+        if link:
+            entries.append((tr("PCIe 链路", "PCIe link"), link, link))
+        fields, details = self._field_entries(entries)
+        return fields, f"{class_name} · {summary_driver}", details
+
+    @staticmethod
+    def _add_inventory_item(result: list[dict], category: str, name: str, data) -> None:
+        fields, summary, details = data
+        if fields:
+            result.append({"category": category, "name": name, "summary": summary,
+                           "details": details, "fields": fields})
 
     def inventory(self, metrics: dict | None = None) -> list[dict]:
         now = time.monotonic()
@@ -752,59 +890,42 @@ class Backend:
         if metrics is None:
             metrics = self.metrics()
         result = []
-        cpu_details = self._cpu_inventory_details(metrics)
-        if cpu_details:
-            result.append({"category": tr("处理器", "CPU"), "name": "CPU",
-                           "details": cpu_details})
-        gpu_details = self._gpu_inventory_details(metrics)
-        if gpu_details:
-            result.append({"category": tr("显卡", "GPU"),
-                           "name": metrics.get("gpu_driver") or "GPU",
-                           "details": gpu_details})
+        self._add_inventory_item(result, tr("处理器", "CPU"), "CPU",
+                                 self._cpu_inventory_data(metrics))
+        self._add_inventory_item(result, tr("显卡", "GPU"),
+                                 metrics.get("gpu_driver") or "GPU",
+                                 self._gpu_inventory_data(metrics))
         wireless = self._wireless_status()
         for interface in self._glob(self._path("/sys/class/net"), "*"):
-            result.append({"category": tr("网络", "Network"), "name": interface.name,
-                           "details": self._network_inventory_details(
-                               interface, wireless.get(interface.name))})
+            self._add_inventory_item(
+                result, tr("网络", "Network"), interface.name,
+                self._network_inventory_data(interface, wireless.get(interface.name)))
         for device in self._glob(self._path("/sys/class/block"), "*"):
             if self._read(device / "partition") is not None or device.name.startswith(("loop", "ram")):
                 continue
-            result.append({"category": tr("存储", "Storage"), "name": device.name,
-                           "details": self._storage_inventory_details(device)})
+            self._add_inventory_item(result, tr("存储", "Storage"), device.name,
+                                     self._storage_inventory_data(device))
         for connector in self._glob(self._path("/sys/class/drm"), "card*-*"):
             if self._read(connector / "status") != "connected":
                 continue
-            modes = self._read(connector / "modes", "") or ""
-            result.append({"category": tr("显示器", "Display"), "name": connector.name,
-                           "details": ", ".join(modes.splitlines()[:6])})
+            self._add_inventory_item(result, tr("显示器", "Display"), connector.name,
+                                     self._display_inventory_data(connector))
         for card in self._glob(self._path("/sys/class/sound"), "card[0-9]*"):
-            result.append({"category": tr("音频", "Audio"), "name": card.name,
-                           "details": self._read(card / "id", tr("未知", "Unknown"))})
+            self._add_inventory_item(result, tr("音频", "Audio"), card.name,
+                                     self._audio_inventory_data(card))
         for adapter in self._glob(self._path("/sys/class/bluetooth"), "hci*"):
-            result.append({"category": tr("蓝牙", "Bluetooth"), "name": adapter.name,
-                           "details": self._read(adapter / "address",
-                                                 tr("已检测到蓝牙适配器", "Bluetooth adapter detected"))})
+            self._add_inventory_item(result, tr("蓝牙", "Bluetooth"), adapter.name,
+                                     self._bluetooth_inventory_data(adapter))
         for device in self._glob(self._path("/sys/bus/usb/devices"), "*"):
             vendor, product = self._read(device / "idVendor"), self._read(device / "idProduct")
             if vendor is None or product is None:
                 continue
             label = self._read(device / "product", device.name)
-            result.append({"category": "USB", "name": label,
-                           "details": self._usb_inventory_details(device, vendor, product)})
+            self._add_inventory_item(result, "USB", label,
+                                     self._usb_inventory_data(device, vendor, product))
         for device in self._glob(self._path("/sys/bus/pci/devices"), "*"):
-            vendor = self._read(device / "vendor", "?")
-            product = self._read(device / "device", "?")
-            device_class = self._read(device / "class", "?")
-            parts = [self._pci_vendor_label(vendor, product)]
-            class_name = self._pci_class_name(device_class)
-            parts.append(f"{class_name} ({device_class})" if device_class not in (None, "?")
-                         else class_name)
-            parts.append(self._pci_driver_status(device, device_class))
-            link = self._pci_link(device)
-            if link:
-                parts.append(link)
-            result.append({"category": "PCI", "name": device.name,
-                           "details": " · ".join(parts)})
+            self._add_inventory_item(result, "PCI", device.name,
+                                     self._pci_inventory_data(device))
         self._inventory_cache, self._inventory_at = result, now
         return result
 

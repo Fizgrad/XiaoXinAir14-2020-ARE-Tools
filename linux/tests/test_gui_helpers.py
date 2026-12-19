@@ -76,6 +76,26 @@ class GuiHelpersTests(unittest.TestCase):
             "Li-ion · 12.95 V · 31.5 °C")
         self.assertEqual(gui.battery_extra({}), "")
 
+    def test_inventory_tree_groups_devices_and_exposes_field_rows(self):
+        tree = gui.inventory_tree([
+            {"category": "网络", "name": "wlo1", "summary": "已连接 · -45 dBm (93%)",
+             "details": "AA:BB · 已连接 · 信号 -45 dBm (93%)",
+             "fields": [{"label": "MAC 地址", "value": "AA:BB"},
+                        {"label": "信号", "value": "-45 dBm (93%)"}]},
+            {"category": "网络", "name": "eth0", "summary": "未连接", "details": "未连接",
+             "fields": [{"label": "状态", "value": "未连接"}]},
+            {"category": "存储", "name": "nvme0n1", "details": "Example NVMe · 512.0 GB"},
+        ])
+        self.assertEqual([category["title"] for category in tree], ["网络", "存储"])
+        self.assertEqual([device["name"] for device in tree[0]["devices"]], ["wlo1", "eth0"])
+        self.assertEqual(tree[0]["devices"][0]["fields"][0],
+                         {"label": "MAC 地址", "value": "AA:BB"})
+        self.assertEqual(tree[0]["devices"][0]["summary"], "已连接 · -45 dBm (93%)")
+        self.assertEqual(tree[1]["devices"][0]["fields"], [
+            {"label": "Example NVMe", "value": ""},
+            {"label": "512.0 GB", "value": ""},
+        ])
+
     def test_control_and_status_helpers_follow_active_language(self):
         cases = (
             (True, "Fn+Q 散热模式", "充电中", "正常", "开启"),
