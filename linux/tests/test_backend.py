@@ -226,6 +226,42 @@ class BackendTests(unittest.TestCase):
         self.assertIn("512.0 GB", storage[0]["details"])
         self.assertTrue(any(device["name"] == "USB camera" for device in devices))
 
+    def test_pci_inventory_explains_platform_devices_and_functional_drivers(self):
+        def pci(name, vendor, product, device_class):
+            base = f"/sys/bus/pci/devices/{name}"
+            self.write(f"{base}/vendor", vendor)
+            self.write(f"{base}/device", product)
+            self.write(f"{base}/class", device_class)
+            return self.root / base.lstrip("/")
+
+        host = pci("0000:00:00.0", "0x1022", "0x1630", "0x060000")
+        iommu = pci("0000:00:00.2", "0x1022", "0x1631", "0x080600")
+        isa = pci("0000:00:14.3", "0x1022", "0x790e", "0x060100")
+        nvme = pci("0000:01:00.0", "0x15b7", "0x5006", "0x010802")
+        usb = pci("0000:04:00.3", "0x1022", "0x1639", "0x0c0330")
+        self.write("sys/bus/pci/devices/0000:01:00.0/current_link_speed", "8.0 GT/s PCIe")
+        self.write("sys/bus/pci/devices/0000:01:00.0/current_link_width", "4")
+        driver = self.root / "sys/bus/pci/drivers/nvme"
+        driver.mkdir(parents=True)
+        (nvme / "driver").symlink_to(driver)
+
+        details = {item["name"]: item["details"] for item in self.backend.inventory()
+                   if item["category"] == "PCI"}
+        self.assertIn("AMD 1022:1630", details[host.name])
+        self.assertIn(tr("主机桥", "Host bridge"), details[host.name])
+        self.assertIn(tr("平台内部设备（无需驱动）",
+                         "Platform device (no driver needed)"), details[host.name])
+        self.assertIn("IOMMU", details[iommu.name])
+        self.assertIn(tr("平台内部设备（无需驱动）",
+                         "Platform device (no driver needed)"), details[iommu.name])
+        self.assertIn(tr("ISA 桥", "ISA bridge"), details[isa.name])
+        self.assertIn(tr("平台内部设备（无需驱动）",
+                         "Platform device (no driver needed)"), details[isa.name])
+        self.assertIn(tr("NVMe 控制器", "NVMe controller"), details[nvme.name])
+        self.assertIn(tr("驱动：nvme", "Driver: nvme"), details[nvme.name])
+        self.assertIn("8.0 GT/s x4", details[nvme.name])
+        self.assertIn(tr("未绑定驱动", "No driver bound"), details[usb.name])
+
     def test_readback_mismatch_is_an_error(self):
         self.controls()
         real_read = self.backend._read

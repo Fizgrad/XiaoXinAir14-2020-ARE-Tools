@@ -18,6 +18,104 @@ import time
 from .i18n import tr
 
 
+_PCI_VENDOR_NAMES = {
+    "0x1002": "AMD",
+    "0x1022": "AMD",
+    "0x10de": "NVIDIA",
+    "0x8086": "Intel",
+    "0x15b7": "SanDisk",
+    "0x1217": "O2 Micro",
+    "0x10ec": "Realtek",
+    "0x14e4": "Broadcom",
+    "0x168c": "Qualcomm Atheros",
+    "0x17cb": "Qualcomm",
+    "0x14c3": "MediaTek",
+    "0x1b21": "ASMedia",
+    "0x1e0f": "KIOXIA",
+    "0x144d": "Samsung",
+    "0x1344": "Micron",
+    "0x1c5c": "SK hynix",
+    "0x2646": "Kingston",
+    "0x1cc1": "ADATA",
+    "0x1987": "Phison",
+    "0x126f": "Silicon Motion",
+    "0x1d97": "Longsys",
+    "0x1e49": "Yangtze Memory",
+}
+
+_PCI_CLASS_NAMES = {
+    "0x010000": ("SCSI 控制器", "SCSI controller"),
+    "0x010100": ("IDE 控制器", "IDE controller"),
+    "0x010400": ("RAID 控制器", "RAID controller"),
+    "0x010500": ("SATA 控制器", "SATA controller"),
+    "0x010600": ("SAS 控制器", "SAS controller"),
+    "0x010700": ("NVMHCI 控制器", "NVMHCI controller"),
+    "0x010801": ("NVMHCI 控制器", "NVMHCI controller"),
+    "0x010802": ("NVMe 控制器", "NVMe controller"),
+    "0x020000": ("以太网控制器", "Ethernet controller"),
+    "0x028000": ("网络控制器", "Network controller"),
+    "0x030000": ("VGA 控制器", "VGA controller"),
+    "0x030001": ("XGA 控制器", "XGA controller"),
+    "0x030002": ("3D 控制器", "3D controller"),
+    "0x038000": ("显示控制器", "Display controller"),
+    "0x040100": ("多媒体音频控制器", "Multimedia audio controller"),
+    "0x040300": ("音频设备", "Audio device"),
+    "0x048000": ("多媒体控制器", "Multimedia controller"),
+    "0x050000": ("内存控制器", "RAM controller"),
+    "0x060000": ("主机桥", "Host bridge"),
+    "0x060100": ("ISA 桥", "ISA bridge"),
+    "0x060200": ("EISA 桥", "EISA bridge"),
+    "0x060300": ("微通道桥", "MicroChannel bridge"),
+    "0x060400": ("PCI 桥", "PCI bridge"),
+    "0x060500": ("PCMCIA 桥", "PCMCIA bridge"),
+    "0x060600": ("NuBus 桥", "NuBus bridge"),
+    "0x060700": ("CardBus 桥", "CardBus bridge"),
+    "0x060800": ("RACEway 桥", "RACEway bridge"),
+    "0x060900": ("半透明 PCI 桥", "Semi-transparent PCI bridge"),
+    "0x068000": ("桥接设备", "Bridge"),
+    "0x070000": ("串行控制器", "Serial controller"),
+    "0x070001": ("并行控制器", "Parallel controller"),
+    "0x078000": ("通信控制器", "Communication controller"),
+    "0x080000": ("可编程中断控制器", "PIC"),
+    "0x080001": ("DMA 控制器", "DMA controller"),
+    "0x080002": ("定时器", "Timer"),
+    "0x080003": ("实时时钟", "RTC"),
+    "0x080004": ("PCI 热插拔控制器", "PCI hot-plug controller"),
+    "0x080500": ("SD 主机控制器", "SD host controller"),
+    "0x080501": ("SD 主机控制器", "SD host controller"),
+    "0x080600": ("IOMMU", "IOMMU"),
+    "0x088000": ("系统外设", "System peripheral"),
+    "0x090000": ("键盘控制器", "Keyboard controller"),
+    "0x090100": ("数字化仪", "Digitizer"),
+    "0x090200": ("鼠标控制器", "Mouse controller"),
+    "0x098000": ("输入设备", "Input device"),
+    "0x0c0000": ("FireWire 控制器", "FireWire controller"),
+    "0x0c0300": ("USB 控制器 (UHCI)", "USB controller (UHCI)"),
+    "0x0c0310": ("USB 控制器 (OHCI)", "USB controller (OHCI)"),
+    "0x0c0320": ("USB 控制器 (EHCI)", "USB controller (EHCI)"),
+    "0x0c0330": ("USB 控制器 (xHCI)", "USB controller (xHCI)"),
+    "0x0c0340": ("USB4 控制器", "USB4 controller"),
+    "0x0c0380": ("USB 控制器", "USB controller"),
+    "0x0c0500": ("SMBus 控制器", "SMBus controller"),
+    "0x0d1100": ("蓝牙控制器", "Bluetooth controller"),
+    "0x0d8000": ("无线控制器", "Wireless controller"),
+    "0x100000": ("网络与加密控制器", "Network and computing encryption controller"),
+    "0x108000": ("加密控制器", "Encryption controller"),
+    "0x110000": ("DPIO 模块", "DPIO module"),
+    "0x110100": ("性能计数器", "Performance counters"),
+    "0x118000": ("信号处理控制器", "Signal processing controller"),
+    "0x120000": ("处理加速器", "Processing accelerator"),
+    "0x130000": ("非必要仪器", "Non-essential instrumentation"),
+}
+
+# These classes are managed directly by the kernel, ACPI or the platform
+# firmware. An absent driver symlink is normal, not a missing-driver warning.
+_PCI_PLATFORM_CLASSES = frozenset({
+    "0x050000", "0x060000", "0x060100", "0x060200", "0x060300",
+    "0x080000", "0x080001", "0x080002", "0x080003", "0x080600",
+})
+
+
 class Backend:
     def __init__(self, root: Path | str = "/"):
         self.root = Path(root).resolve()
@@ -55,6 +153,49 @@ class Backend:
             return sorted(path.glob(pattern))
         except OSError:
             return []
+
+    @staticmethod
+    def _pci_class_name(code: str | None) -> str:
+        entry = _PCI_CLASS_NAMES.get((code or "").casefold())
+        if entry:
+            return tr(*entry)
+        if not code or code == "?":
+            return tr("未知类别", "Unknown class")
+        return tr(f"设备类别 {code}", f"Class {code}")
+
+    @staticmethod
+    def _pci_vendor_label(vendor: str | None, product: str | None) -> str:
+        vendor_key = (vendor or "").casefold()
+        product_key = (product or "").casefold()
+        name = _PCI_VENDOR_NAMES.get(vendor_key)
+        if vendor_key.startswith("0x") and product_key.startswith("0x"):
+            ids = f"{vendor_key[2:]}:{product_key[2:]}"
+            return f"{name} {ids}" if name else ids
+        return name or vendor or tr("未知厂商", "Unknown vendor")
+
+    def _pci_driver_status(self, device: Path, device_class: str | None) -> str:
+        try:
+            if (device / "driver").exists():
+                driver = (device / "driver").resolve().name
+                return tr(f"驱动：{driver}", f"Driver: {driver}")
+            if (device_class or "").casefold() in _PCI_PLATFORM_CLASSES:
+                return tr("平台内部设备（无需驱动）",
+                          "Platform device (no driver needed)")
+            return tr("未绑定驱动", "No driver bound")
+        except (OSError, RuntimeError):
+            return tr("驱动未知", "Driver unknown")
+
+    def _pci_link(self, device: Path) -> str | None:
+        speed = self._read(device / "current_link_speed")
+        width = self._read(device / "current_link_width")
+        if not speed or not width or "unknown" in speed.casefold():
+            return None
+        if width.startswith("x") and width[1:].isdigit():
+            width = width[1:]
+        if not width.isdigit():
+            return None
+        speed = speed.removesuffix(" PCIe")
+        return f"{speed} x{width}"
 
     def identity(self) -> dict:
         dmi = self._path("/sys/class/dmi/id")
@@ -302,15 +443,16 @@ class Backend:
             vendor = self._read(device / "vendor", "?")
             product = self._read(device / "device", "?")
             device_class = self._read(device / "class", "?")
-            try:
-                driver = ((device / "driver").resolve().name if (device / "driver").exists()
-                          else tr("未绑定驱动", "No driver bound"))
-            except (OSError, RuntimeError):
-                driver = tr("未知", "Unknown")
+            parts = [self._pci_vendor_label(vendor, product)]
+            class_name = self._pci_class_name(device_class)
+            parts.append(f"{class_name} ({device_class})" if device_class not in (None, "?")
+                         else class_name)
+            parts.append(self._pci_driver_status(device, device_class))
+            link = self._pci_link(device)
+            if link:
+                parts.append(link)
             result.append({"category": "PCI", "name": device.name,
-                           "details": tr(
-                               f"厂商 {vendor}，设备 {product}，类别 {device_class}，{driver}",
-                               f"Vendor {vendor}, Device {product}, Class {device_class}, {driver}")})
+                           "details": " · ".join(parts)})
         for device in self._glob(self._path("/sys/bus/usb/devices"), "*"):
             vendor, product = self._read(device / "idVendor"), self._read(device / "idProduct")
             if vendor is None or product is None:

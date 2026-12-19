@@ -433,8 +433,9 @@ class Window(Gtk.Window):
         tree.set_headers_visible(True)
         tree.set_enable_search(False)
         tree.set_activate_on_single_click(False)
+        tree.set_tooltip_column(2)
         for i, (title, width, expand) in enumerate(((tr("分类", "Category"), 88, False),
-                                                   (tr("设备", "Device"), 200, False),
+                                                   (tr("设备", "Device"), 150, False),
                                                    (tr("详情", "Details"), 0, True))):
             cell = Gtk.CellRendererText()
             cell.set_property("ypad", 6)

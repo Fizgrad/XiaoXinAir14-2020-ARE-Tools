@@ -1,3 +1,15 @@
+fancontroller (1.4.5) unstable; urgency=medium
+
+  * Decode PCI class codes and common vendor IDs in the hardware inventory.
+  * Mark host bridges, ISA bridges, IOMMU and other platform-managed
+    devices as needing no standalone driver instead of reporting a missing
+    driver.
+  * Show the bound driver and PCIe link speed for functional PCI devices.
+  * Keep all existing monitoring, controls, localization and packaging
+    behavior unchanged.
+
+ -- Fizgrad <Fizgrad@users.noreply.github.com>  Sun, 20 Dec 2026 12:00:00 +0800
+
 fancontroller (1.4.4) unstable; urgency=medium
 
   * Localize the complete GTK 3 interface, dialogs, status messages and
