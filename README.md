@@ -2,16 +2,16 @@
 
 联想小新 Air 14 2020 锐龙版（81YN）的硬件管理工具。
 
-- **Debian / Linux：1.5.0**，原生 Python 3 + GTK 3，支持 **Wayland 和 X11**。
+- **Debian / Linux 源码版 1.5.1**，原生 Python 3 + GTK 3，支持 **Wayland 和 X11**。
 - **Windows：1.3.3**，原有 WPF 版本保留。
 
 ## Debian 13 安装
 
-从 [Linux Releases](https://github.com/Fizgrad/XiaoXinAir14-2020-ARE-Tools/releases/tag/linux-v1.5.0) 下载 `xiaoxin-tools_1.5.0_all.deb` 和 `SHA256SUMS`，在下载目录运行：
+从 [Releases](https://github.com/Fizgrad/XiaoXinAir14-2020-ARE-Tools/releases) 的 Linux 版本下载 `.deb` 和 `SHA256SUMS`，也可按下方说明在本地构建。以下命令以 1.5.1 为例，在安装包所在目录运行。
 
 ```sh
 sha256sum -c SHA256SUMS
-sudo apt install ./xiaoxin-tools_1.5.0_all.deb
+sudo apt install ./xiaoxin-tools_1.5.1_all.deb
 xiaoxin-tools
 ```
 
@@ -41,6 +41,16 @@ xiaoxin-tools
 
 配置保存于 `${XDG_CONFIG_HOME:-~/.config}/xiaoxin-tools/settings.json`，历史保存于 `${XDG_DATA_HOME:-~/.local/share}/xiaoxin-tools/history/`，自启动入口为 `${XDG_CONFIG_HOME:-~/.config}/autostart/xiaoxin-tools.desktop`。卸载软件包保留这些用户数据；如需停止登录启动，先在设置中关闭它。
 
+### CPU 逐核温度
+
+从 1.5.1 起，在 **仪表盘 → 实时监控 → 温度** 选择 **CPU 核心**，可查看各物理核心最近 5 分钟的曲线。图表上方显示本次采样中最热的核心及其温度、有效核心的平均温度。悬停在图例上可高亮对应曲线并查看温度、频率和功耗。切回 **设备** 可查看原有的 `CPU (Tctl)`、GPU、硬盘等传感器。两个视图每 2 秒同步采样。
+
+CPU 卡片优先显示 [`k10temp` 的 `Tctl`](https://docs.kernel.org/hwmon/k10temp.html#description)，这是处理器用于散热控制的读数，可能与当前各核心温度的最大值不同。悬停在卡片的温度行可对照这些读数。
+
+在小新 Air 14 2020 锐龙版的 Ryzen 5 4600U 上实测可读取 6 个物理核心。程序自动查找 `amdgpu` 的 [`gpu_metrics`](https://docs.kernel.org/gpu/amdgpu/thermal.html#gpu-metrics) v2.2，结合频率、功耗和系统提供的物理核心数识别有效位置，按顺序从 0 编号。只读采样无需管理员权限。接口缺失、格式不支持或无法确认核心数量时，保留原有 `hwmon` 监控。临时缺失的读数在曲线上留空。
+
+`xiaoxin-tools --status` 可直接查看逐核数据。JSON 和 HTML 报告中，`metrics.temperatures` 里 `kind` 为 `cpu_core` 的条目包含 `core`、`celsius`、`clock_mhz` 和 `power_w`，不可用的频率或功耗为 `null`。
+
 ### 命令行与源码运行
 
 ```sh
@@ -69,9 +79,9 @@ PYTHONPATH=linux /usr/bin/python3 -m unittest discover -s linux/tests -v
 sh tools/build-deb.sh
 ```
 
-构建需要 Python 3、`dpkg-deb`、`xz-utils`、Git 和基本命令行工具，无需 root 或网络。输出位于 `dist/xiaoxin-tools_1.5.0_all.deb` 和 `dist/SHA256SUMS`。构建使用 `SOURCE_DATE_EPOCH`（默认最后一次 Git 提交时间）；从无 Git 元数据的源码压缩包构建时，需显式设置此变量。相同源码及构建环境可复现字节相同的软件包。
+构建需要 Python 3、`dpkg-deb`、`xz-utils`、Git 和基本命令行工具，无需 root 或网络。输出位于 `dist/xiaoxin-tools_1.5.1_all.deb` 和 `dist/SHA256SUMS`。构建使用 `SOURCE_DATE_EPOCH`（默认最后一次 Git 提交时间）。从无 Git 元数据的源码压缩包构建时，需显式设置此变量。相同源码及构建环境可复现字节相同的软件包。
 
-`.github/workflows/debian.yml` 在 Debian 13 容器运行单元测试、重复构建校验、安装校验和 Weston 无头 **Wayland** 窗口测试。推送 `linux-v1.5.0` 标签后自动创建 Linux Release 并上传 `.deb` 和校验文件；Linux 标签与原有 Windows `v*` 标签分开。
+`.github/workflows/debian.yml` 在 Debian 13 容器运行单元测试、重复构建校验、安装校验和 Weston 无头 **Wayland** 窗口测试。推送 `linux-v1.5.1` 标签后自动创建 Linux Release 并上传 `.deb` 和校验文件。Linux 标签与原有 Windows `v*` 标签分开。
 
 Linux 接口依据：[ideapad-laptop ABI](https://github.com/torvalds/linux/blob/v6.12/Documentation/ABI/testing/sysfs-platform-ideapad-laptop)、[platform_profile ABI](https://github.com/torvalds/linux/blob/v6.12/Documentation/ABI/testing/sysfs-platform_profile)、[GTK Wayland 支持](https://docs.gtk.org/gtk3/wayland.html)。
 

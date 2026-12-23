@@ -64,6 +64,23 @@ class CliTests(unittest.TestCase):
         self.assertEqual(json.loads(output.getvalue()), self.backend.snapshot.return_value)
         self.run.assert_not_called()
 
+    def test_status_reports_cpu_and_core_readings_without_authorization(self):
+        for chinese, maximum in ((True, "最高"), (False, "Max")):
+            with self.subTest(chinese=chinese), patch.object(i18n, "IS_CHINESE", chinese):
+                name = tr("CPU 核心 0", "CPU Core 0")
+                self.backend.snapshot.return_value["metrics"] = {"temperatures": [
+                    {"kind": "cpu", "name": "CPU (Tctl)", "celsius": 68.5},
+                    {"kind": "cpu_core", "name": name, "celsius": 52.5,
+                     "clock_mhz": 1400, "power_w": 0.101},
+                ]}
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    self.assertEqual(cli.main(["--status"]), 0)
+                self.assertIn("CPU (Tctl) · 68.5 °C", output.getvalue())
+                self.assertIn(f"{maximum} 52.5 °C", output.getvalue())
+                self.assertIn(f"{name} · 52.50 °C · 1400 MHz · 0.101 W", output.getvalue())
+        self.run.assert_not_called()
+
     def test_invalid_cli_set_is_reported_without_authorization(self):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(cli.main(["--set", "profile", "invalid"]), 1)

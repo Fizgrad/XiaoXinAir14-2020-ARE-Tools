@@ -48,7 +48,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          test "$RELEASE_TAG" = "linux-v1.5.0"
+          test "$RELEASE_TAG" = "linux-v1.5.1"
       - name: Build reproducible package
         run: |
           sh tools/build-deb.sh
@@ -57,7 +57,7 @@ jobs:
           cmp /tmp/expected-checksums dist/SHA256SUMS
       - name: Verify installed command
         run: |
-          dpkg -i dist/xiaoxin-tools_1.5.0_all.deb
+          dpkg -i dist/xiaoxin-tools_1.5.1_all.deb
           xiaoxin-tools --help
           xiaoxin-tools --json > /tmp/xiaoxin-tools-status.json
           python3 -c 'import json; data=json.load(open("/tmp/xiaoxin-tools-status.json")); assert "identity" in data and "controls" in data'
@@ -80,7 +80,9 @@ jobs:
             cat /tmp/xiaoxin-tools-weston.log
             exit 1
           fi
-          GDK_BACKEND=wayland WAYLAND_DISPLAY=xiaoxin-tools-wayland dbus-run-session -- timeout 20 xiaoxin-tools --smoke-test > /tmp/xiaoxin-tools-wayland.json
+          export GDK_BACKEND=wayland WAYLAND_DISPLAY=xiaoxin-tools-wayland
+          PYTHONPATH=linux dbus-run-session -- python3 -m unittest discover -s linux/tests -p test_gui_helpers.py -k TemperatureChartTests -v
+          dbus-run-session -- timeout 20 xiaoxin-tools --smoke-test > /tmp/xiaoxin-tools-wayland.json
           cat /tmp/xiaoxin-tools-wayland.json
           python3 -c 'import json; data=json.load(open("/tmp/xiaoxin-tools-wayland.json")); assert data["smoke_test"] is True and "Wayland" in data["display"]'
       - uses: actions/upload-artifact@v4
@@ -105,11 +107,14 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
-          name: XiaoXin Control Center 1.5.0 for Debian
+          name: XiaoXin Control Center 1.5.1 for Debian
           body: |
-            小新控制中心 1.5.0：面向 Debian 13 的原生 GTK 3 硬件管理工具，支持 Wayland 和 X11。
+            小新控制中心 1.5.1 支持在 Wayland 和 X11 下监控 AMD APU 的逐核温度。
 
-            - 软件包、命令与 Python 模块更名为 `xiaoxin-tools`；界面名称仍为“小新控制中心”。旧版 `fancontroller` 的设置、电池历史和登录启动项会在首次启动时自动迁移。
+            - 在仪表盘的温度图上切换“设备”和“CPU 核心”，查看各核心最近 5 分钟的曲线、当前最高温度与平均温度。悬停在图例上可高亮曲线并查看频率和功耗。
+            - 逐核监控使用 `amdgpu` 提供的 `gpu_metrics` v2.2，无需额外驱动或管理员权限。接口不可用时保留原有设备温度。
+            - 命令行 `--status`、`--json` 和导出报告包含可用的逐核数据。
+            - 旧版 `fancontroller` 的设置、电池历史和登录启动项会在首次启动时自动迁移。
             - 完整中英文界面：系统语言为中文时 GUI、CLI 帮助/输出、对话框、运行状态和错误提示均显示中文；英文系统显示英文。
             - 界面结构更清晰：硬件清单与健康检查拆分为两个独立选项卡，各自拥有独立空间。
             - 硬件清单目录树：按“分类 → 设备 → 属性”分层展示，可展开／折叠，避免长信息挤在一行；刷新时保留展开状态，搜索会匹配分类、设备、属性与值并自动展开结果，长内容可悬停查看。
@@ -123,11 +128,11 @@ jobs:
             - 重排设备控制与设置页面，统一顶栏控件尺寸。
             - 保持 Python 3.10 最低要求，兼容 Ubuntu 22.04；默认窗口 840x620，无新增依赖。
 
-            下载 `xiaoxin-tools_1.5.0_all.deb` 和 `SHA256SUMS`，在下载目录执行：
+            下载 `xiaoxin-tools_1.5.1_all.deb` 和 `SHA256SUMS` 后，在下载目录执行以下命令。
 
             ```sh
             sha256sum -c SHA256SUMS
-            sudo apt install ./xiaoxin-tools_1.5.0_all.deb
+            sudo apt install ./xiaoxin-tools_1.5.1_all.deb
             xiaoxin-tools
             ```
 

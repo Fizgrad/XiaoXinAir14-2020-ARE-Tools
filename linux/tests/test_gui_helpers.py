@@ -29,6 +29,19 @@ class GuiHelpersTests(unittest.TestCase):
             {"name": "GPU (edge)", "celsius": 48.0, "kind": "gpu"}]}),
             gui.tr("暂无数据", "No data"))
 
+    def test_cpu_card_keeps_tctl_and_shows_cores_in_detail(self):
+        metrics = {"temperatures": [
+            {"kind": "cpu_core", "name": "CPU Core 0", "celsius": 52.25,
+             "clock_mhz": 1400, "power_w": 0.54},
+            {"kind": "cpu", "name": "CPU (Tdie)", "celsius": 60.5},
+            {"kind": "cpu", "name": "CPU (Tctl)", "celsius": 70.5},
+        ]}
+        self.assertEqual(gui.cpu_summary(metrics), "70.5 °C")
+        self.assertIn("CPU (Tctl) · 70.5 °C", gui.cpu_detail(metrics))
+        self.assertIn("CPU Core 0 · 52.25 °C · 1400 MHz · 0.540 W", gui.cpu_detail(metrics))
+        self.assertEqual(gui.cpu_summary({"temperatures": metrics["temperatures"][:1]}),
+                         gui.tr("核心最高 52.2 °C", "Core max 52.2 °C"))
+
     def test_gpu_memory_cpu_and_battery_details_are_formatted(self):
         metrics = {
             "cpu_model": "Test CPU",
@@ -107,6 +120,55 @@ class GuiHelpersTests(unittest.TestCase):
                 self.assertEqual(gui.battery_status("Charging")[0], charging)
                 self.assertEqual(gui.health_mark("ok")[0], health_ok)
                 self.assertEqual(gui.control_value("conservation", "1"), on)
+
+
+class TemperatureChartTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not gui.Gtk.init_check()[0]:
+            raise unittest.SkipTest("GTK display unavailable")
+
+    def setUp(self):
+        self.chart = gui.TemperatureChart()
+        self.addCleanup(self.chart.destroy)
+        self.chart.show_all()
+        self.tctl = {"name": "CPU (Tctl)", "kind": "cpu", "celsius": 68.5}
+        self.core = {"name": "CPU Core 0", "kind": "cpu_core", "celsius": 51.25}
+
+    def test_switch_keeps_sampling_hidden_history_and_handles_gaps(self):
+        chart = self.chart
+        with patch("xiaoxin_tools.trends.sample_time", return_value=0) as clock:
+            chart.add([self.tctl])
+            self.assertFalse(chart.selector.get_visible())
+            self.assertEqual(chart.summary.get_text(), "")
+            clock.return_value = 2
+            chart.add([self.tctl, self.core])
+            self.assertTrue(chart.selector.get_visible())
+            self.assertEqual(chart.stack.get_visible_child_name(), "devices")
+            self.assertIn("51.2 °C", chart.summary.get_text())
+            self.assertNotIn("CPU Core 0", chart.devices.legend_labels)
+            chart.selector.set_active_id("cores")
+            self.assertEqual(chart.stack.get_visible_child_name(), "cores")
+            clock.return_value = 4
+            chart.add([self.tctl])
+            chip, reading = chart.cores.legend_labels["CPU Core 0"]
+            self.assertEqual(reading.get_text(), gui.tr("暂无数据", "No data"))
+            self.assertIsNone(chip.get_tooltip_text())
+            self.assertNotIn("51.2", chart.summary.get_text())
+            clock.return_value = 6
+            chart.add([self.tctl, self.core])
+            self.assertEqual(chart.cores.history.series()["CPU Core 0"],
+                             [[(2, 51.25)], [(6, 51.25)]])
+            self.assertEqual(len(chart.devices.history.series()["CPU (Tctl)"][0]), 4)
+            clock.return_value = 307
+            chart.add([self.tctl])
+            self.assertFalse(chart.selector.get_visible())
+            self.assertEqual(chart.stack.get_visible_child_name(), "devices")
+
+    def test_cores_without_hwmon_are_visible_immediately(self):
+        self.chart.add([self.core])
+        self.assertFalse(self.chart.selector.get_visible())
+        self.assertEqual(self.chart.stack.get_visible_child_name(), "cores")
 
 
 class LocaleImportTests(unittest.TestCase):

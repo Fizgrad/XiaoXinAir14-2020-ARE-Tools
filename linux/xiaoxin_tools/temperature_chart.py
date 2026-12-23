@@ -8,6 +8,8 @@ gi.require_version("PangoCairo", "1.0")
 gi.require_foreign("cairo")
 from gi.repository import Gtk, Pango, PangoCairo
 
+from .choice_buttons import ChoiceButtons
+from .core_temperatures import core_detail, core_summary
 from .i18n import tr
 from .trends import PercentageHistory, TemperatureHistory, sample_time
 
@@ -17,9 +19,9 @@ COLORS = ("#e76f36", "#3b82f6", "#14a38b", "#ab65d9", "#d59b17",
 
 
 class HistoryChart(Gtk.Box):
-    """Multi-sensor history chart with a compact legend in the heading row."""
+    """Multi-sensor history chart with a compact legend below the canvas."""
 
-    def __init__(self, history, title, unit, minimum, maximum, empty_text):
+    def __init__(self, history, unit, minimum, maximum, empty_text):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.history = history
         self.unit = unit
@@ -27,16 +29,11 @@ class HistoryChart(Gtk.Box):
         self.maximum = maximum
         self.empty_text = empty_text
         self.height_lines = 5
-        self.minimum_height = 96
+        self.minimum_height = 116
         self.colors = {}
+        self.highlighted = None
         self.draw_count = 0
         self.last_scale = 1
-
-        self.heading_row = Gtk.Box(spacing=10)
-        heading = Gtk.Label(label=title, xalign=0, valign=Gtk.Align.CENTER)
-        heading.get_style_context().add_class("chart-title")
-        self.heading_row.pack_start(heading, False, False, 0)
-        self.pack_start(self.heading_row, False, False, 0)
 
         self.legend = Gtk.FlowBox()
         self.legend.set_selection_mode(Gtk.SelectionMode.NONE)
@@ -58,21 +55,31 @@ class HistoryChart(Gtk.Box):
         self.pack_start(self.legend, False, False, 0)
 
     def _make_legend_chip(self, name):
+        target = Gtk.EventBox()
+        target.set_visible_window(False)
+        target.set_tooltip_text(name)
+        target.connect("enter-notify-event", self._highlight, name)
+        target.connect("leave-notify-event", self._highlight, None)
         chip = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
+        target.add(chip)
         dot = Gtk.Label(valign=Gtk.Align.CENTER)
         dot.set_markup(f'<span foreground="{self.colors[name]}">●</span>')
         caption = Gtk.Label(label=name, xalign=0)
         caption.get_style_context().add_class("legend-name")
         caption.set_ellipsize(Pango.EllipsizeMode.END)
         caption.set_max_width_chars(12)
-        caption.set_tooltip_text(name)
         reading = Gtk.Label(xalign=1)
         reading.get_style_context().add_class("legend-value")
         reading.set_width_chars(8)
         chip.pack_start(dot, False, False, 0)
         chip.pack_start(caption, False, False, 0)
         chip.pack_start(reading, False, False, 0)
-        return chip, reading
+        return target, reading
+
+    def _highlight(self, _widget, _event, name):
+        self.highlighted = name
+        self.canvas.queue_draw()
+        return False
 
     def add(self, sensors):
         self.history.add(sensors)
@@ -80,6 +87,8 @@ class HistoryChart(Gtk.Box):
         for name in list(self.legend_labels):
             if name not in latest:
                 chip, _ = self.legend_labels.pop(name)
+                if name == self.highlighted:
+                    self.highlighted = None
                 parent = chip.get_parent()
                 self.legend.remove(parent if parent is not None else chip)
         for name, value in latest.items():
@@ -153,12 +162,16 @@ class HistoryChart(Gtk.Box):
             caption = f"−{seconds // 60}m" if seconds else tr("现在", "Now")
             text(caption, position, bottom + 6, 0.5, 0.62)
         context.save()
-        context.rectangle(left, top - 2, right - left, bottom - top + 4)
+        context.rectangle(left - 3, top - 3, right - left + 6, bottom - top + 6)
         context.clip()
+        # Draw the hovered curve last so it stays visible across overlaps.
+        if self.highlighted in series:
+            series[self.highlighted] = series.pop(self.highlighted)
         for name, segments in series.items():
             color = self.colors.get(name, COLORS[0])
-            context.set_source_rgb(*(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)))
-            context.set_line_width(2)
+            rgb = tuple(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+            context.set_source_rgba(*rgb, 0.18 if self.highlighted and name != self.highlighted else 1)
+            context.set_line_width(2.5 if name == self.highlighted else 2)
             context.set_line_join(1)
             for segment in segments:
                 if not segment:
@@ -179,10 +192,66 @@ class HistoryChart(Gtk.Box):
         return False
 
 
-class TemperatureChart(HistoryChart):
+class TemperatureChart(Gtk.Box):
+    """Keep both five-minute histories live, even when one is out of view."""
+
     def __init__(self):
-        super().__init__(TemperatureHistory(), tr("温度 (°C)", "Temperature (°C)"), "°C", 20, 100,
-                         tr("暂无温度数据", "No temperature data"))
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        heading = Gtk.Box(spacing=12)
+        title = Gtk.Label(label=tr("温度 (°C)", "Temperature (°C)"), xalign=0)
+        title.get_style_context().add_class("chart-title")
+        heading.pack_start(title, False, False, 0)
+        self.summary = Gtk.Label(xalign=0)
+        self.summary.get_style_context().add_class("legend-name")
+        self.summary.set_ellipsize(Pango.EllipsizeMode.END)
+        heading.pack_start(self.summary, True, True, 0)
+        self.selector = ChoiceButtons((("devices", tr("设备", "Devices")),
+                                       ("cores", tr("CPU 核心", "CPU Cores"))))
+        self.selector.get_style_context().add_class("temperature-selector")
+        self.selector.show_all()
+        self.selector.set_no_show_all(True)
+        self.selector.hide()
+        heading.pack_end(self.selector, False, False, 0)
+        self.pack_start(heading, False, False, 0)
+
+        self.stack = Gtk.Stack()
+        empty = tr("暂无温度数据", "No temperature data")
+        self.devices = HistoryChart(TemperatureHistory(), "°C", 20, 100, empty)
+        self.cores = HistoryChart(TemperatureHistory(), "°C", 60, 80, empty)
+        self.cores.legend.set_homogeneous(True)
+        self.stack.add_named(self.devices, "devices")
+        self.stack.add_named(self.cores, "cores")
+        self.selector.connect("changed", lambda button: self.stack.set_visible_child_name(
+            button.get_active_id()))
+        self.pack_start(self.stack, False, False, 0)
+
+    @property
+    def draw_count(self):
+        return self.devices.draw_count + self.cores.draw_count
+
+    def add(self, sensors):
+        cores = [sensor for sensor in sensors if sensor.get("kind") == "cpu_core"]
+        self.devices.add([sensor for sensor in sensors if sensor.get("kind") != "cpu_core"])
+        self.cores.add(cores)
+        # Retain the current view and graph gaps during transient read failures.
+        count = len(self.cores.legend_labels)
+        if not count:
+            self.selector.set_active_id("devices")
+        elif not self.devices.legend_labels:
+            self.selector.set_active_id("cores")
+        self.selector.set_visible(bool(count and self.devices.legend_labels))
+        self.cores.legend.set_max_children_per_line(3 if count in (5, 6) else 4)
+        details = {sensor["name"]: core_detail(sensor) for sensor in cores}
+        for name, (chip, _) in self.cores.legend_labels.items():
+            chip.set_tooltip_text(details.get(name))
+        summary = core_summary(cores)
+        if count and not cores:
+            summary = tr("暂无核心温度数据", "No core temperature data")
+        self.summary.set_text(summary)
+        self.summary.set_tooltip_text(summary + "\n" + tr(
+            "按当前有效的核心温度计算。悬停在图例上可突出显示对应曲线。",
+            "Based on current core readings. Hover over a legend entry to highlight its curve."
+        ) if cores else None)
 
 
 class ResourceChart(Gtk.Box):

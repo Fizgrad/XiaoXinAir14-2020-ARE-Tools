@@ -17,6 +17,7 @@ from .backend import Backend
 from .cli import export_report
 from .choice_buttons import ChoiceButtons
 from .control_session import ControlSession
+from .core_temperatures import core_detail
 from .display import initial_window_size
 from .state import (Automation, BatteryHistory, Settings, autostart_path,
                     process_names, set_autostart)
@@ -68,6 +69,7 @@ headerbar.compact-titlebar .app-title { font-weight: bold; font-size: 0.94em; }
 .metric-value { font-weight: bold; font-size: 1.2em; }
 .metric-sub { font-size: 0.82em; color: alpha(@theme_fg_color, 0.60); }
 .chart-title { font-weight: bold; font-size: 0.92em; }
+.temperature-selector button { min-height: 22px; padding: 0 10px; font-size: 0.86em; }
 .legend-name { font-size: 0.84em; color: alpha(@theme_fg_color, 0.66); }
 .legend-value { font-size: 0.84em; font-weight: 600; }
 .fan-value { font-size: 0.86em; }
@@ -129,13 +131,22 @@ def health_mark(level):
     return marks.get(level, (str(level), "badge-unknown"))
 
 
+def cpu_temperature_sensor(temperatures):
+    cpu_sensors = [sensor for sensor in temperatures if sensor.get("kind") == "cpu"]
+    return next((sensor for sensor in cpu_sensors if sensor.get("name") == "CPU (Tctl)"),
+                cpu_sensors[0] if cpu_sensors else {})
+
+
 def cpu_summary(metrics):
     temperatures = metrics.get("temperatures", [])
-    cpu_temp = next((sensor.get("celsius") for sensor in temperatures
-                     if sensor.get("kind") == "cpu"), None)
+    cpu_temp = cpu_temperature_sensor(temperatures).get("celsius")
     parts = []
     if cpu_temp is not None:
         parts.append(f"{cpu_temp:.1f} °C")
+    else:
+        values = [s["celsius"] for s in temperatures if s.get("kind") == "cpu_core"]
+        if values:
+            parts.append(tr(f"核心最高 {max(values):.1f} °C", f"Core max {max(values):.1f} °C"))
     if metrics.get("cpu_mhz") is not None:
         parts.append(number(metrics.get("cpu_mhz"), " MHz", 0))
     if metrics.get("cpu_governor"):
@@ -162,7 +173,15 @@ def cpu_detail(metrics):
     if isinstance(load, (list, tuple)) and len(load) >= 3:
         parts.append(tr(f"负载：{load[0]:.2f} / {load[1]:.2f} / {load[2]:.2f}",
                         f"Load: {load[0]:.2f} / {load[1]:.2f} / {load[2]:.2f}"))
-    return " · ".join(parts) if parts else cpu_summary(metrics)
+    temperatures = metrics.get("temperatures", [])
+    cores = [core_detail(sensor) for sensor in temperatures if sensor.get("kind") == "cpu_core"]
+    if not cores:
+        return " · ".join(parts) if parts else cpu_summary(metrics)
+    lines = [" · ".join(parts)] if parts else []
+    sensor = cpu_temperature_sensor(temperatures)
+    if sensor.get("celsius") is not None:
+        lines.append(f"{sensor['name']} · {sensor['celsius']:.1f} °C")
+    return "\n".join(lines + cores)
 
 
 def memory_pair(used, total, zh, en):

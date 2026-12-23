@@ -1,3 +1,13 @@
+xiaoxin-tools (1.5.1) UNRELEASED; urgency=medium
+
+  * Read CPU core temperatures, clocks and power from AMD APU gpu_metrics
+    v2.2 when the enabled slots match the physical core count.
+  * Add separate device and CPU core temperature graphs, current maximum
+    and mean temperatures, and per-core details in the dashboard and CLI.
+  * Preserve hwmon readings and leave gaps when core samples are missing.
+
+ -- Fizgrad <Fizgrad@users.noreply.github.com>  Thu, 24 Dec 2026 02:14:00 +0800
+
 xiaoxin-tools (1.5.0) unstable; urgency=medium
 
   * Rename the Debian package, command, Python module, authorization helper,

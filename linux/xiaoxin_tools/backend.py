@@ -15,6 +15,7 @@ import re
 import shutil
 import time
 
+from .core_temperatures import METRICS_SIZE, decode_core_temperatures
 from .i18n import tr
 
 
@@ -339,6 +340,17 @@ class Backend:
             return f"{driver} / {label or fallback}", "other"
         return (f"{title} ({detail})" if detail else title), kind
 
+    def _apu_core_temperatures(self, device: Path, core_count: int) -> list[dict]:
+        if self._driver_name(device) != "amdgpu":
+            return []
+        try:
+            path = self._safe(device / "gpu_metrics", sysfs=True)
+            with path.open("rb") as stream:
+                data = stream.read(METRICS_SIZE + 1)
+        except (OSError, ValueError, RuntimeError):
+            return []
+        return decode_core_temperatures(data, core_count)
+
     def metrics(self) -> dict:
         cpu_percent = None
         lines = (self._read(self._path("/proc/stat"), "") or "").splitlines()
@@ -360,11 +372,17 @@ class Backend:
 
         frequencies = []
         cpu_model = None
+        core_count = 0
         for line in (self._read(self._path("/proc/cpuinfo"), "") or "").splitlines():
             key, _, value = line.partition(":")
             key = key.strip()
             if key == "model name" and cpu_model is None:
                 cpu_model = value.strip() or None
+            elif key == "cpu cores" and not core_count:
+                try:
+                    core_count = int(value)
+                except ValueError:
+                    pass
             elif key == "cpu MHz":
                 try:
                     frequency = float(value)
@@ -435,12 +453,19 @@ class Backend:
 
         gpu_percent = None
         gpu_card = None
+        cores = []
         for card in self._glob(self._path("/sys/class/drm"), "card[0-9]*"):
-            value = self._number(card / "device/gpu_busy_percent")
-            if value is not None and 0 <= value <= 100:
-                gpu_percent = value
-                gpu_card = card
-                break
+            if not re.fullmatch(r"card[0-9]+", card.name):
+                continue
+            # The APU may not be the first GPU or expose a busy counter.
+            if not cores and 0 < core_count <= 8:
+                cores = self._apu_core_temperatures(card / "device", core_count)
+            if gpu_card is None:
+                value = self._number(card / "device/gpu_busy_percent")
+                if value is not None and 0 <= value <= 100:
+                    gpu_percent = value
+                    gpu_card = card
+        temperatures.extend(cores)
         gpu_temp = next((sensor["celsius"] for sensor in temperatures
                          if sensor["kind"] == "gpu"), None)
         if gpu_card is not None:
