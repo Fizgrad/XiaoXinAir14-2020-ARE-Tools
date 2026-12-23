@@ -2,12 +2,12 @@
 
 联想小新 Air 14 2020 锐龙版（81YN）的硬件管理工具。
 
-- **Debian / Linux 源码版 1.5.1**，原生 Python 3 + GTK 3，支持 **Wayland 和 X11**。
+- **Debian / Linux 1.5.1**，原生 Python 3 + GTK 3，支持 **Wayland 和 X11**。
 - **Windows：1.3.3**，原有 WPF 版本保留。
 
 ## Debian 13 安装
 
-从 [Releases](https://github.com/Fizgrad/XiaoXinAir14-2020-ARE-Tools/releases) 的 Linux 版本下载 `.deb` 和 `SHA256SUMS`，也可按下方说明在本地构建。以下命令以 1.5.1 为例，在安装包所在目录运行。
+从 [Linux 1.5.1 发布页](https://github.com/Fizgrad/XiaoXinAir14-2020-ARE-Tools/releases/tag/linux-v1.5.1) 下载 `xiaoxin-tools_1.5.1_all.deb` 和 `SHA256SUMS`。如已打开旧版，请先退出，然后在下载目录运行以下命令。
 
 ```sh
 sha256sum -c SHA256SUMS
