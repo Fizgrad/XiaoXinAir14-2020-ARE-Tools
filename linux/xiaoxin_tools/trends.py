@@ -136,6 +136,11 @@ class TemperatureHistory(SeriesHistory):
         super().__init__(window_seconds, max_gap_seconds, value_key="celsius", minimum=-30, maximum=150)
 
 
+class FrequencyHistory(SeriesHistory):
+    def __init__(self, window_seconds=300, max_gap_seconds=10):
+        super().__init__(window_seconds, max_gap_seconds, value_key="mhz", minimum=0, maximum=65534)
+
+
 class PercentageHistory(SeriesHistory):
     def __init__(self, window_seconds=300, max_gap_seconds=10):
         super().__init__(window_seconds, max_gap_seconds, value_key="value", minimum=0, maximum=100)

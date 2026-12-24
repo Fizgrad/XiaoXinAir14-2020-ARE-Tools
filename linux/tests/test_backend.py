@@ -266,6 +266,50 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(metrics["gpu_sclk_mhz"], 1500)
         self.assertEqual(metrics["gpu_mclk_mhz"], 1333)
 
+    def test_cpu_clock_falls_back_to_current_policies_in_khz(self):
+        cpu = "/sys/devices/system/cpu"
+        self.write("/proc/cpuinfo", "cpu MHz : nan\ncpu MHz : -1000")
+        self.write(f"{cpu}/cpu0/cpufreq/cpuinfo_max_freq", 2100000)
+        self.assertIsNone(self.backend.metrics()["cpu_mhz"])
+        self.write(f"{cpu}/cpu0/cpufreq/scaling_cur_freq", 1467890)
+        self.assertEqual(self.backend.metrics()["cpu_mhz"], 1467.9)
+        for index, value in enumerate((1800000, 4000000, 0, "nan", -1)):
+            self.write(f"{cpu}/cpufreq/policy{index}/scaling_cur_freq", value)
+        metrics = self.backend.metrics()
+        self.assertEqual(metrics["cpu_mhz"], 2900)
+        self.assertEqual(metrics["cpu_core_mhz"], [])
+        self.write("/proc/cpuinfo", "cpu MHz : 3100")
+        self.assertEqual(self.backend.metrics()["cpu_mhz"], 3100)
+
+    def test_gpu_clock_without_busy_counter_uses_active_dpm_then_amdgpu_hwmon(self):
+        gpu = "/sys/class/drm/card2/device"
+        driver = self.root / "sys/bus/pci/drivers/amdgpu"
+        driver.mkdir(parents=True)
+        self.write(f"{gpu}/hwmon/hwmon8/freq1_input", 1212000000)
+        self.write(f"{gpu}/hwmon/hwmon8/freq2_input", 800000000)
+        (self.root / gpu.lstrip("/") / "driver").symlink_to(driver)
+        self.write(f"{gpu}/pp_dpm_sclk", "0: 200Mhz\n 1: 1346.5 MHz *\n2: 1500MHz")
+        self.write(f"{gpu}/pp_dpm_mclk", "0: 300Mhz\n1: 1200Mhz")
+        metrics = self.backend.metrics()
+        self.assertIsNone(metrics["gpu_percent"])
+        self.assertEqual(metrics["gpu_sclk_mhz"], 1346.5)
+        self.assertEqual(metrics["gpu_mclk_mhz"], 800)
+        self.write(f"{gpu}/pp_dpm_sclk", "1: -123 MHz *")
+        self.write(f"{gpu}/hwmon/hwmon8/freq2_input", -1)
+        metrics = self.backend.metrics()
+        self.assertEqual(metrics["gpu_sclk_mhz"], 1212)
+        self.assertIsNone(metrics["gpu_mclk_mhz"])
+
+    def test_gpu_clock_and_busy_readings_are_from_the_same_card(self):
+        self.write("/sys/class/drm/card0-eDP-1/device/pp_dpm_sclk", "0: 900MHz *")
+        self.write("/sys/class/drm/card0/device/pp_dpm_mclk", "1: 800MHz *")
+        self.write("/sys/class/drm/card1/device/gpu_busy_percent", 0)
+        self.write("/sys/class/drm/card1/device/pp_dpm_sclk", "0: 1500MHz *")
+        metrics = self.backend.metrics()
+        self.assertEqual(metrics["gpu_percent"], 0)
+        self.assertEqual(metrics["gpu_sclk_mhz"], 1500)
+        self.assertIsNone(metrics["gpu_mclk_mhz"])
+
     def test_battery_reports_voltage_technology_and_temperature(self):
         self.battery(voltage_now=12953000, technology="Li-ion", temp=315)
         battery = self.backend.batteries()[0]
@@ -335,6 +379,7 @@ class BackendTests(unittest.TestCase):
         cpu_fields = {field["label"]: field["value"] for field in cpu_item["fields"]}
         self.assertEqual(cpu_item["summary"], "Test CPU")
         self.assertEqual(cpu_fields[tr("型号", "Model")], "Test CPU")
+        self.assertEqual(cpu_fields[tr("平均频率", "Average clock")], "2000 MHz")
         self.assertEqual(cpu_fields[tr("调频策略", "Governor")], "schedutil")
         self.assertEqual(cpu_fields[tr("频率范围", "Frequency range")], "1400–2100 MHz")
         self.assertEqual(cpu_fields[tr("调频驱动", "Scaling driver")], "acpi-cpufreq")

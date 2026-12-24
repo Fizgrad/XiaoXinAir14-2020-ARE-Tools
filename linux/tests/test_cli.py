@@ -86,6 +86,29 @@ class CliTests(unittest.TestCase):
             self.assertEqual(cli.main(["--set", "profile", "invalid"]), 1)
         self.run.assert_not_called()
 
+    def test_status_shows_device_clocks_and_only_missing_core_details(self):
+        for chinese in (True, False):
+            with self.subTest(chinese=chinese), patch.object(i18n, "IS_CHINESE", chinese):
+                first = tr("CPU 核心 0", "CPU Core 0")
+                second = tr("CPU 核心 1", "CPU Core 1")
+                self.backend.snapshot.return_value["metrics"] = {
+                    "cpu_mhz": 2700, "cpu_core_mhz": [1400, 4000, None],
+                    "gpu_sclk_mhz": 1300, "gpu_mclk_mhz": 800,
+                    "temperatures": [{"name": first, "kind": "cpu_core", "core": 0,
+                                      "celsius": 44, "clock_mhz": 1400}],
+                }
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    self.assertEqual(cli.main(["--status"]), 0)
+                text = output.getvalue()
+                self.assertIn(tr("CPU 平均 2700 MHz", "CPU average 2700 MHz"), text)
+                self.assertIn(tr("GPU 核心 1300 MHz", "GPU core 1300 MHz"), text)
+                self.assertIn(tr("GPU 显存 800 MHz", "GPU memory 800 MHz"), text)
+                self.assertEqual(text.count("1400 MHz"), 1)
+                self.assertIn(f"{second} · 4000 MHz", text)
+                self.assertNotIn("None", text)
+        self.run.assert_not_called()
+
     def test_html_report_escapes_device_strings(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "report.html"

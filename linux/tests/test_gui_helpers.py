@@ -68,12 +68,15 @@ class GuiHelpersTests(unittest.TestCase):
             "gpu_gtt_total_gib": 7.62,
         }
         self.assertEqual(gui.cpu_summary(metrics), "68.4 °C · 1614 MHz · schedutil")
+        self.assertEqual(gui.cpu_summary(metrics, include_clock=False), "68.4 °C · schedutil")
         detail = gui.cpu_detail(metrics)
         self.assertIn("Test CPU", detail)
+        self.assertIn("1614 MHz", detail)
         self.assertIn(gui.tr("调频策略：schedutil", "Governor: schedutil"), detail)
         self.assertIn("1400–2100 MHz", detail)
         self.assertIn(gui.tr("负载：0.10 / 0.20 / 0.30", "Load: 0.10 / 0.20 / 0.30"), detail)
         self.assertEqual(gui.gpu_summary(metrics), "48.0 °C · 21.0 W · 1500 MHz")
+        self.assertEqual(gui.gpu_summary(metrics, include_clock=False), "48.0 °C · 21.0 W")
         gpu = gui.gpu_detail(metrics)
         self.assertIn("amdgpu", gpu)
         self.assertIn(gui.tr("显存 0.24 / 0.25 GiB", "VRAM 0.24 / 0.25 GiB"), gpu)
@@ -169,6 +172,58 @@ class TemperatureChartTests(unittest.TestCase):
         self.chart.add([self.core])
         self.assertFalse(self.chart.selector.get_visible())
         self.assertEqual(self.chart.stack.get_visible_child_name(), "cores")
+
+    def test_frequency_views_preserve_history_and_clear_missing_samples(self):
+        chart = self.chart
+        metrics = {"cpu_mhz": 2700, "cpu_core_mhz": [1400, 4000, None],
+                   "gpu_sclk_mhz": 1500, "gpu_mclk_mhz": 800}
+        with patch("xiaoxin_tools.trends.sample_time", return_value=0) as clock:
+            chart.add([self.tctl, self.core], metrics)
+            clock.return_value = 2
+            chart.add([self.tctl, self.core], metrics)
+            chart.mode.set_active_id("frequency")
+            self.assertEqual(chart.stack.get_visible_child(), chart.frequencies)
+            self.assertTrue(chart.selector.get_visible())
+            self.assertEqual(chart.frequencies.history.latest(), {
+                gui.tr("CPU 平均", "CPU average"): 2700,
+                gui.tr("GPU 核心", "GPU core"): 1500,
+                gui.tr("GPU 显存", "GPU memory"): 800,
+            })
+            self.assertIn("4000 MHz", chart.summary.get_text())
+            self.assertIn("2700 MHz", chart.summary.get_text())
+            chart.selector.set_active_id("cores")
+            self.assertEqual(chart.stack.get_visible_child(), chart.core_frequencies)
+            name = gui.tr("CPU 核心 1", "CPU Core 1")
+            self.assertEqual(len(chart.core_frequencies.legend_labels), 2)
+            _, reading = chart.core_frequencies.legend_labels[name]
+            self.assertEqual(reading.get_text(), "4000 MHz")
+            clock.return_value = 4
+            chart.add([self.tctl])
+            self.assertEqual(reading.get_text(), gui.tr("暂无数据", "No data"))
+            self.assertNotIn("4000", chart.summary.get_text())
+            clock.return_value = 6
+            chart.add([self.tctl, self.core], metrics)
+            self.assertEqual(chart.core_frequencies.history.series()[name],
+                             [[(0, 4000), (2, 4000)], [(6, 4000)]])
+            chart.mode.set_active_id("temperature")
+            self.assertEqual(chart.stack.get_visible_child(), chart.cores)
+            self.assertIn("51.2 °C", chart.summary.get_text())
+            self.assertEqual(len(chart.devices.history.series()["CPU (Tctl)"][0]), 4)
+            clock.return_value = 307
+            chart.add([self.tctl], {"gpu_sclk_mhz": 921})
+            chart.mode.set_active_id("frequency")
+            self.assertFalse(chart.selector.get_visible())
+            self.assertEqual(chart.stack.get_visible_child(), chart.frequencies)
+            self.assertEqual(chart.summary.get_text(), "")
+
+    def test_frequency_tile_is_independent_of_utilization_and_clears_on_error(self):
+        tile = gui.ResourceChart("GPU", "#ab65d9", "GPU clock")
+        self.addCleanup(tile.destroy)
+        tile.add([], 1361.8)
+        self.assertEqual(tile.value_label.get_text(), "—")
+        self.assertEqual(tile.clock_label.get_text(), "1362 MHz")
+        tile.add([])
+        self.assertEqual(tile.clock_label.get_text(), "— MHz")
 
 
 class LocaleImportTests(unittest.TestCase):

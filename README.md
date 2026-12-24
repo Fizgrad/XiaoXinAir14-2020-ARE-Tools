@@ -2,16 +2,16 @@
 
 联想小新 Air 14 2020 锐龙版（81YN）的硬件管理工具。
 
-- **Debian / Linux 1.5.1**，原生 Python 3 + GTK 3，支持 **Wayland 和 X11**。
+- **Debian / Linux 1.5.2**，原生 Python 3 + GTK 3，支持 **Wayland 和 X11**。
 - **Windows：1.3.3**，原有 WPF 版本保留。
 
 ## Debian 13 安装
 
-从 [Linux 1.5.1 发布页](https://github.com/Fizgrad/XiaoXinAir14-2020-ARE-Tools/releases/tag/linux-v1.5.1) 下载 `xiaoxin-tools_1.5.1_all.deb` 和 `SHA256SUMS`。如已打开旧版，请先退出，然后在下载目录运行以下命令。
+从 [Linux 1.5.2 发布页](https://github.com/Fizgrad/XiaoXinAir14-2020-ARE-Tools/releases/tag/linux-v1.5.2) 下载 `xiaoxin-tools_1.5.2_all.deb` 和 `SHA256SUMS`。如已打开旧版，请先退出，然后在下载目录运行以下命令。
 
 ```sh
 sha256sum -c SHA256SUMS
-sudo apt install ./xiaoxin-tools_1.5.1_all.deb
+sudo apt install ./xiaoxin-tools_1.5.2_all.deb
 xiaoxin-tools
 ```
 
@@ -26,12 +26,12 @@ xiaoxin-tools
 | 功能 | Debian / Linux 版本 |
 |---|---|
 | 原生桌面 | GTK 3，支持原生 Wayland 和 X11；关闭窗口即退出，无托盘依赖。 |
-| 实时监控 | 每 2 秒读取 CPU 利用率、频率、调频策略、频率范围和负载，内存与交换空间，GPU 利用率、温度、功率、核心/显存频率、专用显存与 GTT 使用量，以及多传感器温度和风扇转速；CPU、内存和 GPU 以并排指标卡片显示最近 5 分钟的迷你趋势，下方为多传感器温度曲线与风扇转速。CPU 指标卡显示温度、频率与调频策略（如 `68.4 °C · 1614 MHz · schedutil`），GPU 指标卡显示温度、功率与核心频率，悬停卡片可查看驱动、频率范围、显存和交换空间等完整详情；温度图例使用友好传感器名称（如 `CPU (Tctl)`、`GPU (edge)`、`NVMe (Composite)`、`Wi-Fi`、`ACPI`）。内核未提供的数据明确显示为暂无数据。CPU 利用率需要两个采样点。 |
+| 实时监控 | 每 2 秒更新 CPU、内存和 GPU 的利用率、CPU 平均频率和 GPU 核心频率。切换温度与频率曲线可查看最近 5 分钟的读数。卡片还显示温度、调频策略、内存和交换空间用量、GPU 功率等信息。悬停查看详细数据。风扇转速取决于内核支持。CPU 利用率需要两个采样点。 |
 | 散热模式 | 通过节能、均衡、性能三个按钮直接选择模式；使用 `platform_profile` 应用设置并读取内核状态确认结果。 |
 | 电池 | 电量、功率、容量、健康度、循环次数、电压、电池类型（如 Li-ion）和温度（如硬件提供）、养护充电；可选记录最近 30 天的电池 CSV 并导出。睡眠期间不采样，不推测睡眠放电。 |
 | 设备设置 | 点击开关或按钮直接设置 Fn 锁、USB 持续供电、键盘背光；使用 `ideapad_laptop` 和 LED 接口。不提供 Windows 独立 AC / 电池 USB 开关或背光闲置策略。 |
 | 自动场景 | 使用并排按钮选择电源场景模式；程序运行时根据电源和进程名切换散热模式，应用规则按顺序匹配。稳定 3 秒后切换、至少间隔 30 秒、手动操作优先 10 分钟。取消授权后需手动恢复自动切换。停用时保留当前模式。 |
-| 硬件清单 | 独立选项卡，采用可展开／折叠的目录树：分类 → 设备 → 属性字段，避免把长信息堆在一行；支持搜索并自动展开匹配项，长文本悬停查看完整内容，可导出 JSON / HTML 报告。包含处理器、显卡、网络、存储、显示器、音频、蓝牙、USB 和 PCI；功能设备优先显示。CPU 显示型号、调频策略、频率范围、驱动和负载；GPU 显示利用率、温度、功率、显存/GTT 和频率；网络显示状态、MAC、链路速率、Wi-Fi 信号与驱动；NVMe 显示型号、容量、固件、状态、温度、传输与 PCIe 链路；USB 显示版本、速率、厂商和驱动；PCI 设备显示友好厂商名、设备类别和驱动状态，主机桥、ISA 桥、IOMMU 等平台内部设备标记为“无需驱动”，功能设备显示驱动及 PCIe 链路速度。 |
+| 硬件清单 | 独立选项卡，采用可展开／折叠的目录树：分类 → 设备 → 属性字段，避免把长信息堆在一行；支持搜索并自动展开匹配项，长文本悬停查看完整内容，可导出 JSON / HTML 报告。包含处理器、显卡、网络、存储、显示器、音频、蓝牙、USB 和 PCI；功能设备优先显示。CPU 显示型号、平均频率、调频策略、频率范围、驱动和负载；GPU 显示利用率、温度、功率、显存/GTT 和频率；网络显示状态、MAC、链路速率、Wi-Fi 信号与驱动；NVMe 显示型号、容量、固件、状态、温度、传输与 PCIe 链路；USB 显示版本、速率、厂商和驱动；PCI 设备显示友好厂商名、设备类别和驱动状态，主机桥、ISA 桥、IOMMU 等平台内部设备标记为“无需驱动”，功能设备显示驱动及 PCIe 链路速度。 |
 | 健康检查 | 独立选项卡，检查电池容量、当前温度和根文件系统空间，分别显示正常、需关注和暂无数据。未执行需要管理员权限的 SMART 自检，磁盘健康如实显示暂无数据。 |
 | 登录启动 | 按用户保存 XDG Autostart 桌面入口，适用于 Wayland / X11。默认不启用自动场景或历史记录。 |
 | 除尘 | **暂不支持**。本机 `fan_mode` 返回 `133`，不属于 Linux 文档定义的 `0/1/2/4`；不沿用 Windows 指令，不尝试写入未知风扇模式。 |
@@ -40,6 +40,18 @@ xiaoxin-tools
 主窗口以普通用户运行，读取设备无需提权。每次启动后首次修改硬件设置时，通过 Polkit 请求一次管理员授权；后续 GUI 操作通过私有管道复用受限助手，关闭程序即结束授权会话，下次启动需重新授权。助手只接受固定控件及有效枚举值，不接受任意路径、命令或 EC 地址，不创建常驻服务或持久授权规则。安装和首次启动不会修改设备设置。若桌面没有 Polkit 认证代理，请安装并启动当前桌面的认证代理。
 
 配置保存于 `${XDG_CONFIG_HOME:-~/.config}/xiaoxin-tools/settings.json`，历史保存于 `${XDG_DATA_HOME:-~/.local/share}/xiaoxin-tools/history/`，自启动入口为 `${XDG_CONFIG_HOME:-~/.config}/autostart/xiaoxin-tools.desktop`。卸载软件包保留这些用户数据；如需停止登录启动，先在设置中关闭它。
+
+### CPU 和 GPU 频率
+
+从 1.5.2 起，**仪表盘 → 实时监控** 的 CPU、GPU 卡片将当前频率（MHz）显示在利用率旁。选择下方的 **频率** 可查看最近 5 分钟的曲线。
+
+- **设备** 同时显示 CPU 平均频率、GPU 核心频率和 GPU 显存频率。
+- **CPU 核心** 分别显示各物理核心的频率，上方显示当前可用核心的最高频率和平均频率。悬停在图例上可突出显示对应曲线。
+- 温度和频率每 2 秒一起更新，切换视图时保留历史。临时读数缺失时曲线留空。
+
+CPU 平均频率优先使用 AMD APU 报告的有效物理核心读数，缺少逐核频率时依次尝试 `/proc/cpuinfo`、[CPUFreq](https://docs.kernel.org/admin-guide/pm/cpufreq.html) 的 `scaling_cur_freq`。硬件清单中的频率范围由 CPUFreq 驱动提供，实际加速频率可能更高。GPU 优先使用 `pp_dpm_sclk` 和 `pp_dpm_mclk` 中带星号的当前档位，缺失时读取同一块显卡的 [AMDGPU hwmon](https://docs.kernel.org/gpu/amdgpu/thermal.html) 频率。GPU 核心频率还可从 `gpu_metrics` v2.2 读取。
+
+运行 `xiaoxin-tools --status` 可查看当前频率。JSON 和 HTML 报告在 `metrics` 中包含 `cpu_mhz`、`cpu_core_mhz`、`gpu_sclk_mhz` 和 `gpu_mclk_mhz`。逐核数组按下方的核心编号排列，单个缺失值为 `null`，无法确认核心映射时数组为空。
 
 ### CPU 逐核温度
 
@@ -79,9 +91,9 @@ PYTHONPATH=linux /usr/bin/python3 -m unittest discover -s linux/tests -v
 sh tools/build-deb.sh
 ```
 
-构建需要 Python 3、`dpkg-deb`、`xz-utils`、Git 和基本命令行工具，无需 root 或网络。输出位于 `dist/xiaoxin-tools_1.5.1_all.deb` 和 `dist/SHA256SUMS`。构建使用 `SOURCE_DATE_EPOCH`（默认最后一次 Git 提交时间）。从无 Git 元数据的源码压缩包构建时，需显式设置此变量。相同源码及构建环境可复现字节相同的软件包。
+构建需要 Python 3、`dpkg-deb`、`xz-utils`、Git 和基本命令行工具，无需 root 或网络。输出位于 `dist/xiaoxin-tools_1.5.2_all.deb` 和 `dist/SHA256SUMS`。构建使用 `SOURCE_DATE_EPOCH`（默认最后一次 Git 提交时间）。从无 Git 元数据的源码压缩包构建时，需显式设置此变量。相同源码及构建环境可复现字节相同的软件包。
 
-`.github/workflows/debian.yml` 在 Debian 13 容器运行单元测试、重复构建校验、安装校验和 Weston 无头 **Wayland** 窗口测试。推送 `linux-v1.5.1` 标签后自动创建 Linux Release 并上传 `.deb` 和校验文件。Linux 标签与原有 Windows `v*` 标签分开。
+`.github/workflows/debian.yml` 在 Debian 13 容器运行单元测试、重复构建校验、安装校验和 Weston 无头 **Wayland** 窗口测试。推送 `linux-v1.5.2` 标签后自动创建 Linux Release 并上传 `.deb` 和校验文件。Linux 标签与原有 Windows `v*` 标签分开。
 
 Linux 接口依据：[ideapad-laptop ABI](https://github.com/torvalds/linux/blob/v6.12/Documentation/ABI/testing/sysfs-platform-ideapad-laptop)、[platform_profile ABI](https://github.com/torvalds/linux/blob/v6.12/Documentation/ABI/testing/sysfs-platform_profile)、[GTK Wayland 支持](https://docs.gtk.org/gtk3/wayland.html)。
 

@@ -48,7 +48,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          test "$RELEASE_TAG" = "linux-v1.5.1"
+          test "$RELEASE_TAG" = "linux-v1.5.2"
       - name: Build reproducible package
         run: |
           sh tools/build-deb.sh
@@ -57,10 +57,10 @@ jobs:
           cmp /tmp/expected-checksums dist/SHA256SUMS
       - name: Verify installed command
         run: |
-          dpkg -i dist/xiaoxin-tools_1.5.1_all.deb
+          dpkg -i dist/xiaoxin-tools_1.5.2_all.deb
           xiaoxin-tools --help
           xiaoxin-tools --json > /tmp/xiaoxin-tools-status.json
-          python3 -c 'import json; data=json.load(open("/tmp/xiaoxin-tools-status.json")); assert "identity" in data and "controls" in data'
+          python3 -c 'import json; data=json.load(open("/tmp/xiaoxin-tools-status.json")); assert "identity" in data and "controls" in data; assert {"cpu_mhz", "cpu_core_mhz", "gpu_sclk_mhz", "gpu_mclk_mhz"} <= data["metrics"].keys()'
           test -z "$(dpkg --verify xiaoxin-tools)"
           test "$(stat -c %a /usr/libexec/xiaoxin-tools-helper)" = 755
           /usr/libexec/xiaoxin-tools-helper --session < /dev/null > /tmp/xiaoxin-tools-helper-ready.json
@@ -107,25 +107,25 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
-          name: XiaoXin Control Center 1.5.1 for Debian
+          name: XiaoXin Control Center 1.5.2 for Debian
           body: |
-            小新控制中心 1.5.1 新增 AMD APU 逐核温度监控，已在小新 Air 14 2020 锐龙版（81YN）的 Ryzen 5 4600U 上验证 6 个物理核心。
+            小新控制中心 1.5.2 在仪表盘的 CPU 和 GPU 利用率旁显示实时频率，新增最近 5 分钟的频率曲线。
 
-            ### 查看逐核温度
+            ### 查看 CPU 和 GPU 频率
 
-            - 在 **仪表盘 → 实时监控 → 温度** 选择 **CPU 核心**，查看当前最热的核心、平均温度和最近 5 分钟的曲线。
-            - 悬停在图例上可高亮对应曲线并查看频率和功耗。切回 **设备** 可查看 `CPU (Tctl)` 等原有传感器。两个视图每 2 秒同步采样。
-            - `xiaoxin-tools --status`、`--json` 及导出的 JSON 和 HTML 报告均包含可用的逐核数据。
+            - 在 **仪表盘 → 实时监控 → 频率 → 设备** 对比 CPU 平均频率、GPU 核心频率和显存频率。
+            - 选择 **CPU 核心** 查看各物理核心的频率。悬停在图例上可高亮对应曲线。温度和频率每 2 秒同步更新，切换视图时保留历史。
+            - `xiaoxin-tools --status`、`--json` 及导出的 JSON 和 HTML 报告均包含可用的频率读数。
 
-            逐核采样使用 `amdgpu` 的 `gpu_metrics` v2.2，无需额外驱动或管理员权限。接口不可用或无法确认核心数量时，保留原有 `hwmon` 监控。
+            已在小新 Air 14 2020 锐龙版（81YN）的 Ryzen 5 4600U 上验证 6 个物理核心。逐核频率需要 `amdgpu` 提供可识别的 `gpu_metrics` v2.2。读取频率无需管理员权限。
 
             ### 安装或升级
 
-            下载 `xiaoxin-tools_1.5.1_all.deb` 和 `SHA256SUMS`。如已打开旧版，请先退出，然后在下载目录运行以下命令。
+            下载 `xiaoxin-tools_1.5.2_all.deb` 和 `SHA256SUMS`。如已打开旧版，请先退出，然后在下载目录运行以下命令。
 
             ```sh
             sha256sum -c SHA256SUMS
-            sudo apt install ./xiaoxin-tools_1.5.1_all.deb
+            sudo apt install ./xiaoxin-tools_1.5.2_all.deb
             xiaoxin-tools
             ```
 

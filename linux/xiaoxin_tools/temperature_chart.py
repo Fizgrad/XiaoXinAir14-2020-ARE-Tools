@@ -9,24 +9,28 @@ gi.require_foreign("cairo")
 from gi.repository import Gtk, Pango, PangoCairo
 
 from .choice_buttons import ChoiceButtons
-from .core_temperatures import core_detail, core_summary
+from .clocks import clock_summary, core_clocks, device_clock_labels, device_clocks
+from .core_temperatures import core_detail, core_name, core_summary
 from .i18n import tr
-from .trends import PercentageHistory, TemperatureHistory, sample_time
+from .trends import FrequencyHistory, PercentageHistory, TemperatureHistory, sample_time
 
 
 COLORS = ("#e76f36", "#3b82f6", "#14a38b", "#ab65d9", "#d59b17",
           "#e05c91", "#599329", "#5f83a6", "#a97956", "#26a4c8")
+CPU_COLOR, GPU_COLOR = COLORS[0], COLORS[3]
 
 
 class HistoryChart(Gtk.Box):
     """Multi-sensor history chart with a compact legend below the canvas."""
 
-    def __init__(self, history, unit, minimum, maximum, empty_text):
+    def __init__(self, history, unit, minimum, maximum, empty_text, *, step=20, digits=1):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.history = history
         self.unit = unit
         self.minimum = minimum
         self.maximum = maximum
+        self.step = step
+        self.digits = digits
         self.empty_text = empty_text
         self.height_lines = 5
         self.minimum_height = 116
@@ -100,7 +104,8 @@ class HistoryChart(Gtk.Box):
                 self.legend.add(chip)
                 self.legend_labels[name] = (chip, reading)
             reading = self.legend_labels[name][1]
-            reading.set_text(tr("暂无数据", "No data") if value is None else f"{value:.1f} {self.unit}")
+            reading.set_text(tr("暂无数据", "No data") if value is None
+                             else f"{value:.{self.digits}f} {self.unit}")
         self.legend.show_all()
         self.canvas.queue_draw()
 
@@ -116,9 +121,9 @@ class HistoryChart(Gtk.Box):
         now = sample_time()
         series = self.history.series(now)
         points = [point for segments in series.values() for segment in segments for point in segment]
-        minimum = math.floor(min([self.minimum] + [p[1] for p in points]) / 20) * 20
-        maximum = math.ceil(max([self.maximum] + [p[1] for p in points]) / 20) * 20
-        label_width, line_height = self.canvas.create_pango_layout("100").get_pixel_size()
+        minimum = math.floor(min([self.minimum] + [p[1] for p in points]) / self.step) * self.step
+        maximum = math.ceil(max([self.maximum] + [p[1] for p in points]) / self.step) * self.step
+        label_width, line_height = self.canvas.create_pango_layout(str(max(100, maximum))).get_pixel_size()
         end_width, _ = self.canvas.create_pango_layout(tr("现在", "Now")).get_pixel_size()
         left, right = label_width + 10, width - max(16, end_width / 2 + 4)
         top, bottom = line_height + 2, height - line_height - 8
@@ -140,7 +145,7 @@ class HistoryChart(Gtk.Box):
         def y(value):
             return bottom - (value - minimum) / (maximum - minimum) * (bottom - top)
 
-        desired_divisions = max(1, int((maximum - minimum) / 20))
+        desired_divisions = max(1, int((maximum - minimum) / self.step))
         divisions = desired_divisions if bottom - top >= desired_divisions * line_height * 1.1 else 2
         if bottom - top < 2 * line_height * 1.1:
             divisions = 1
@@ -193,21 +198,23 @@ class HistoryChart(Gtk.Box):
 
 
 class TemperatureChart(Gtk.Box):
-    """Keep both five-minute histories live, even when one is out of view."""
+    """Keep temperature and frequency histories live in both views."""
 
     def __init__(self):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         heading = Gtk.Box(spacing=12)
-        title = Gtk.Label(label=tr("温度 (°C)", "Temperature (°C)"), xalign=0)
-        title.get_style_context().add_class("chart-title")
-        heading.pack_start(title, False, False, 0)
+        self.mode = ChoiceButtons((("temperature", tr("温度 (°C)", "Temperature (°C)")),
+                                   ("frequency", tr("频率 (MHz)", "Frequency (MHz)"))))
+        self.mode.get_style_context().add_class("chart-selector")
+        heading.pack_start(self.mode, False, False, 0)
+        self.summaries = {"temperature": "", "frequency": ""}
         self.summary = Gtk.Label(xalign=0)
         self.summary.get_style_context().add_class("legend-name")
         self.summary.set_ellipsize(Pango.EllipsizeMode.END)
         heading.pack_start(self.summary, True, True, 0)
         self.selector = ChoiceButtons((("devices", tr("设备", "Devices")),
                                        ("cores", tr("CPU 核心", "CPU Cores"))))
-        self.selector.get_style_context().add_class("temperature-selector")
+        self.selector.get_style_context().add_class("chart-selector")
         self.selector.show_all()
         self.selector.set_no_show_all(True)
         self.selector.hide()
@@ -218,46 +225,75 @@ class TemperatureChart(Gtk.Box):
         empty = tr("暂无温度数据", "No temperature data")
         self.devices = HistoryChart(TemperatureHistory(), "°C", 20, 100, empty)
         self.cores = HistoryChart(TemperatureHistory(), "°C", 60, 80, empty)
-        self.cores.legend.set_homogeneous(True)
+        empty = tr("暂无频率数据", "No frequency data")
+        self.frequencies = HistoryChart(FrequencyHistory(), "MHz", 0, 2000, empty, step=1000, digits=0)
+        self.core_frequencies = HistoryChart(FrequencyHistory(), "MHz", 0, 2000, empty, step=1000, digits=0)
+        # Match the tiles and keep core colors stable even if a sensor is missing.
+        labels = device_clock_labels()
+        self.frequencies.colors = {labels["cpu_mhz"]: CPU_COLOR, labels["gpu_sclk_mhz"]: GPU_COLOR,
+                                   labels["gpu_mclk_mhz"]: COLORS[2]}
+        for chart in (self.cores, self.core_frequencies):
+            chart.legend.set_homogeneous(True)
+            chart.colors = {core_name(index): color for index, color in enumerate(COLORS)}
         self.stack.add_named(self.devices, "devices")
         self.stack.add_named(self.cores, "cores")
-        self.selector.connect("changed", lambda button: self.stack.set_visible_child_name(
-            button.get_active_id()))
+        self.stack.add_named(self.frequencies, "frequencies")
+        self.stack.add_named(self.core_frequencies, "core_frequencies")
+        self.mode.connect("changed", self._refresh_view)
+        self.selector.connect("changed", self._refresh_view)
         self.pack_start(self.stack, False, False, 0)
 
     @property
     def draw_count(self):
-        return self.devices.draw_count + self.cores.draw_count
+        return sum(chart.draw_count for chart in self.stack.get_children())
 
-    def add(self, sensors):
-        cores = [sensor for sensor in sensors if sensor.get("kind") == "cpu_core"]
-        self.devices.add([sensor for sensor in sensors if sensor.get("kind") != "cpu_core"])
-        self.cores.add(cores)
-        # Retain the current view and graph gaps during transient read failures.
-        count = len(self.cores.legend_labels)
-        if not count:
+    def _refresh_view(self, *_):
+        mode = self.mode.get_active_id()
+        if mode == "frequency":
+            devices, cores = self.frequencies, self.core_frequencies
+        else:
+            devices, cores = self.devices, self.cores
+        # Only fall back once the history expires, not on a momentary gap.
+        if not cores.legend_labels:
             self.selector.set_active_id("devices")
-        elif not self.devices.legend_labels:
+        elif not devices.legend_labels:
             self.selector.set_active_id("cores")
-        self.selector.set_visible(bool(count and self.devices.legend_labels))
-        self.cores.legend.set_max_children_per_line(3 if count in (5, 6) else 4)
-        details = {sensor["name"]: core_detail(sensor) for sensor in cores}
-        for name, (chip, _) in self.cores.legend_labels.items():
-            chip.set_tooltip_text(details.get(name))
-        summary = core_summary(cores)
-        if count and not cores:
-            summary = tr("暂无核心温度数据", "No core temperature data")
+        self.selector.set_visible(bool(devices.legend_labels and cores.legend_labels))
+        self.stack.set_visible_child(cores if self.selector.get_active_id() == "cores" else devices)
+        summary = self.summaries[mode]
         self.summary.set_text(summary)
         self.summary.set_tooltip_text(summary + "\n" + tr(
-            "按当前有效的核心温度计算。悬停在图例上可突出显示对应曲线。",
+            "按当前有效的核心读数计算。悬停在图例上可突出显示对应曲线。",
             "Based on current core readings. Hover over a legend entry to highlight its curve."
-        ) if cores else None)
+        ) if summary else None)
+
+    def add(self, sensors, metrics=None):
+        metrics = metrics or {}
+        cores = [sensor for sensor in sensors if sensor.get("kind") == "cpu_core"]
+        clocks = core_clocks(metrics)
+        self.devices.add([sensor for sensor in sensors if sensor.get("kind") != "cpu_core"])
+        self.cores.add(cores)
+        self.frequencies.add(device_clocks(metrics))
+        self.core_frequencies.add(clocks)
+        details = {sensor["name"]: core_detail(sensor) for sensor in cores}
+        for chart in (self.cores, self.core_frequencies):
+            count = len(chart.legend_labels)
+            chart.legend.set_max_children_per_line(3 if count in (5, 6) else 4)
+            for name, (chip, _) in chart.legend_labels.items():
+                chip.set_tooltip_text(details.get(name))
+        self.summaries["temperature"] = core_summary(cores)
+        if self.cores.legend_labels and not cores:
+            self.summaries["temperature"] = tr("暂无核心温度数据", "No core temperature data")
+        self.summaries["frequency"] = clock_summary(clocks)
+        if self.core_frequencies.legend_labels and not clocks:
+            self.summaries["frequency"] = tr("暂无核心频率数据", "No core frequency data")
+        self._refresh_view()
 
 
 class ResourceChart(Gtk.Box):
     """Compact metric tile with a large reading, subtitle and 5-minute sparkline."""
 
-    def __init__(self, name, color):
+    def __init__(self, name, color, clock_title=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.name = name
         self.color = color
@@ -277,7 +313,15 @@ class ResourceChart(Gtk.Box):
         self.value_label.set_margin_end(5)
         self.value_label.set_margin_top(2)
         self.heading_row.pack_start(dot, False, False, 0)
-        self.heading_row.pack_start(title, True, True, 0)
+        self.heading_row.pack_start(title, False, False, 0)
+        self.clock_label = None
+        if clock_title:
+            self.clock_label = Gtk.Label(label="— MHz", xalign=0.5)
+            self.clock_label.get_style_context().add_class("metric-clock")
+            self.clock_label.set_tooltip_text(clock_title)
+            self.clock_label.set_line_wrap(True)
+            self.clock_label.set_justify(Gtk.Justification.CENTER)
+            self.heading_row.pack_start(self.clock_label, True, True, 0)
         self.heading_row.pack_end(self.value_label, False, False, 0)
         self.pack_start(self.heading_row, False, False, 0)
 
@@ -296,9 +340,11 @@ class ResourceChart(Gtk.Box):
         self.sub_label.set_text(text)
         self.sub_label.set_tooltip_text(tooltip or text)
 
-    def add(self, sensors):
+    def add(self, sensors, clock_mhz=None):
         self.history.add(sensors)
         value = self.history.latest().get(self.name)
+        if self.clock_label is not None:
+            self.clock_label.set_text("— MHz" if clock_mhz is None else f"{clock_mhz:.0f} MHz")
         self.value_label.set_text("—" if value is None else f"{value:.1f}%")
         self.value_label.set_tooltip_text(tr("暂无数据", "No data") if value is None else None)
         self.canvas.queue_draw()

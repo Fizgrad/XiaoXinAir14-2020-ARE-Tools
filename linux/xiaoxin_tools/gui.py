@@ -21,7 +21,7 @@ from .core_temperatures import core_detail
 from .display import initial_window_size
 from .state import (Automation, BatteryHistory, Settings, autostart_path,
                     process_names, set_autostart)
-from .temperature_chart import ResourceChart, TemperatureChart
+from .temperature_chart import CPU_COLOR, GPU_COLOR, ResourceChart, TemperatureChart
 from .i18n import tr
 
 
@@ -66,10 +66,10 @@ headerbar.compact-titlebar .app-title { font-weight: bold; font-size: 0.94em; }
 .section-subtitle { font-size: 0.86em; color: alpha(@theme_fg_color, 0.55); }
 .caption { font-size: 0.82em; color: alpha(@theme_fg_color, 0.60); }
 .metric-title { font-weight: 600; font-size: 0.90em; }
+.metric-clock { font-weight: bold; font-size: 1.04em; }
 .metric-value { font-weight: bold; font-size: 1.2em; }
 .metric-sub { font-size: 0.82em; color: alpha(@theme_fg_color, 0.60); }
-.chart-title { font-weight: bold; font-size: 0.92em; }
-.temperature-selector button { min-height: 22px; padding: 0 10px; font-size: 0.86em; }
+.chart-selector button { min-height: 22px; padding: 0 10px; font-size: 0.86em; }
 .legend-name { font-size: 0.84em; color: alpha(@theme_fg_color, 0.66); }
 .legend-value { font-size: 0.84em; font-weight: 600; }
 .fan-value { font-size: 0.86em; }
@@ -137,7 +137,7 @@ def cpu_temperature_sensor(temperatures):
                 cpu_sensors[0] if cpu_sensors else {})
 
 
-def cpu_summary(metrics):
+def cpu_summary(metrics, *, include_clock=True):
     temperatures = metrics.get("temperatures", [])
     cpu_temp = cpu_temperature_sensor(temperatures).get("celsius")
     parts = []
@@ -147,10 +147,12 @@ def cpu_summary(metrics):
         values = [s["celsius"] for s in temperatures if s.get("kind") == "cpu_core"]
         if values:
             parts.append(tr(f"核心最高 {max(values):.1f} °C", f"Core max {max(values):.1f} °C"))
-    if metrics.get("cpu_mhz") is not None:
+    if include_clock and metrics.get("cpu_mhz") is not None:
         parts.append(number(metrics.get("cpu_mhz"), " MHz", 0))
     if metrics.get("cpu_governor"):
         parts.append(str(metrics["cpu_governor"]))
+    if not parts and metrics.get("cpu_mhz") is not None:
+        return tr("平均频率", "Average clock")
     return " · ".join(parts) if parts else tr("暂无数据", "No data")
 
 
@@ -158,12 +160,15 @@ def cpu_detail(metrics):
     parts = []
     if metrics.get("cpu_model"):
         parts.append(str(metrics["cpu_model"]))
+    if metrics.get("cpu_mhz") is not None:
+        parts.append(tr(f"平均频率 {metrics['cpu_mhz']:.0f} MHz",
+                        f"Average clock {metrics['cpu_mhz']:.0f} MHz"))
     if metrics.get("cpu_governor"):
         parts.append(tr(f"调频策略：{metrics['cpu_governor']}",
                         f"Governor: {metrics['cpu_governor']}"))
     min_mhz, max_mhz = metrics.get("cpu_min_mhz"), metrics.get("cpu_max_mhz")
     if min_mhz is not None and max_mhz is not None:
-        parts.append(f"{min_mhz:.0f}–{max_mhz:.0f} MHz")
+        parts.append(f"CPUFreq {min_mhz:.0f}–{max_mhz:.0f} MHz")
     elif min_mhz is not None or max_mhz is not None:
         parts.append(f"{min_mhz if min_mhz is not None else max_mhz:.0f} MHz")
     if metrics.get("cpu_scaling_driver"):
@@ -194,16 +199,21 @@ def memory_pair(used, total, zh, en):
     return tr(f"{zh} {value:.2f} GiB", f"{en} {value:.2f} GiB")
 
 
-def gpu_summary(metrics):
+def gpu_summary(metrics, *, include_clock=True):
     parts = []
     if metrics.get("gpu_temp_celsius") is not None:
         parts.append(f"{metrics['gpu_temp_celsius']:.1f} °C")
     if metrics.get("gpu_power_w") is not None:
         parts.append(f"{metrics['gpu_power_w']:.1f} W")
-    if metrics.get("gpu_sclk_mhz") is not None:
+    if include_clock and metrics.get("gpu_sclk_mhz") is not None:
         parts.append(f"{metrics['gpu_sclk_mhz']:.0f} MHz")
     if parts:
         return " · ".join(parts)
+    if metrics.get("gpu_mclk_mhz") is not None:
+        return tr(f"显存 {metrics['gpu_mclk_mhz']:.0f} MHz",
+                  f"VRAM {metrics['gpu_mclk_mhz']:.0f} MHz")
+    if metrics.get("gpu_sclk_mhz") is not None:
+        return tr("核心频率", "Core clock")
     return (tr("当前利用率", "Current utilization") if metrics.get("gpu_percent") is not None
             else tr("暂无数据", "No data"))
 
@@ -458,7 +468,12 @@ class Window(Gtk.Window):
         switcher = Gtk.StackSwitcher(stack=stack, halign=Gtk.Align.CENTER)
         switcher.get_style_context().add_class("compact-tabs")
         header.set_custom_title(switcher)
-        header.pack_start(label(APP_NAME, "app-title"))
+        # Let the title shrink before the rightmost tile leaves the screen.
+        app_title = label(APP_NAME, "app-title")
+        app_title.set_ellipsize(Pango.EllipsizeMode.END)
+        app_title.set_width_chars(11)
+        app_title.set_tooltip_text(APP_NAME)
+        header.pack_start(app_title)
         root.pack_start(stack, True, True, 0)
 
         self.status = label(self.sample_status, "status-text")
@@ -507,9 +522,14 @@ class Window(Gtk.Window):
                           subtitle=tr("最近 5 分钟", "Last 5 minutes"), spacing=8)
         tiles = box(10, Gtk.Orientation.HORIZONTAL, homogeneous=True)
         self.memory_name = tr("内存", "Memory")
-        self.resource_charts = {name: ResourceChart(name, color) for name, color in
-                                (("CPU", "#e76f36"), (self.memory_name, "#3b82f6"), ("GPU", "#ab65d9"))}
+        self.resource_charts = {
+            "CPU": ResourceChart("CPU", CPU_COLOR, tr("CPU 平均频率", "Average CPU clock")),
+            self.memory_name: ResourceChart(self.memory_name, "#3b82f6"),
+            "GPU": ResourceChart("GPU", GPU_COLOR, tr("GPU 核心频率", "GPU core clock")),
+        }
+        headings = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
         for chart in self.resource_charts.values():
+            headings.add_widget(chart.heading_row)
             tiles.pack_start(chart, True, True, 0)
         monitor.pack_start(tiles, False, False, 0)
         self.temperature_chart = TemperatureChart()
@@ -1059,15 +1079,17 @@ class Window(Gtk.Window):
         self.snapshot = data
         identity, metrics = data["identity"], data["metrics"]
         self.update_identity(identity)
-        for name, key in (("CPU", "cpu_percent"), (self.memory_name, "memory_percent"),
-                          ("GPU", "gpu_percent")):
-            self.resource_charts[name].add([{"name": name, "value": metrics.get(key)}])
+        for name, key, clock in (("CPU", "cpu_percent", "cpu_mhz"),
+                                 (self.memory_name, "memory_percent", None),
+                                 ("GPU", "gpu_percent", "gpu_sclk_mhz")):
+            self.resource_charts[name].add([{"name": name, "value": metrics.get(key)}],
+                                           metrics.get(clock))
         temperatures = metrics.get("temperatures", [])
-        self.resource_charts["CPU"].set_subtitle(cpu_summary(metrics), cpu_detail(metrics))
+        self.resource_charts["CPU"].set_subtitle(cpu_summary(metrics, include_clock=False), cpu_detail(metrics))
         self.resource_charts[self.memory_name].set_subtitle(memory_summary(metrics),
                                                             memory_detail(metrics))
-        self.resource_charts["GPU"].set_subtitle(gpu_summary(metrics), gpu_detail(metrics))
-        self.temperature_chart.add(temperatures)
+        self.resource_charts["GPU"].set_subtitle(gpu_summary(metrics, include_clock=False), gpu_detail(metrics))
+        self.temperature_chart.add(temperatures, metrics)
         sensors = metrics.get("fans", [])
         if sensors:
             parts = []

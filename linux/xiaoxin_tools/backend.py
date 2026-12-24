@@ -15,7 +15,7 @@ import re
 import shutil
 import time
 
-from .core_temperatures import METRICS_SIZE, decode_core_temperatures
+from .core_temperatures import METRICS_SIZE, ApuMetrics, decode_apu_metrics
 from .i18n import tr
 
 
@@ -271,16 +271,38 @@ class Backend:
 
     def _dpm_clock(self, path: Path) -> float | None:
         for line in (self._read(path) or "").splitlines():
-            if not line.rstrip().endswith("*"):
-                continue
-            match = re.search(r"(\d+(?:\.\d+)?)\s*Mhz\b", line, re.IGNORECASE)
+            match = re.fullmatch(r"\s*(?:\d+:\s*)?(\d+(?:\.\d+)?)\s*MHz\s*\*\s*",
+                                 line, re.IGNORECASE)
             if match:
-                try:
-                    value = float(match.group(1))
-                except ValueError:
-                    return None
-                return value if math.isfinite(value) and value >= 0 else None
+                value = float(match.group(1))
+                return value if value < 0xffff else None
         return None
+
+    def _gpu_clocks(self, device: Path, gfx_mhz: int | None):
+        sclk = self._dpm_clock(device / "pp_dpm_sclk")
+        mclk = self._dpm_clock(device / "pp_dpm_mclk")
+        # AMDGPU hwmon reports Hz. Keep both readings on the selected card.
+        if (sclk is None or mclk is None) and self._driver_name(device) == "amdgpu":
+            for hwmon in self._glob(device / "hwmon", "hwmon*"):
+                if sclk is None:
+                    value = self._number(hwmon / "freq1_input", 1e6)
+                    if value is not None and 0 <= value < 0xffff:
+                        sclk = value
+                if mclk is None:
+                    value = self._number(hwmon / "freq2_input", 1e6)
+                    if value is not None and 0 <= value < 0xffff:
+                        mclk = value
+        # Renoir's current_uclk does not reliably match its memory DPM clock.
+        return (sclk if sclk is not None else gfx_mhz), mclk
+
+    def _policy_clocks(self) -> list[float]:
+        cpu = self._path("/sys/devices/system/cpu")
+        policies = self._glob(cpu / "cpufreq", "policy[0-9]*")
+        if not policies:
+            policies = self._glob(cpu, "cpu[0-9]*/cpufreq")
+        return [mhz for policy in policies
+                if (mhz := self._number(policy / "scaling_cur_freq", 1000)) is not None
+                and 0 < mhz < 0xffff]
 
     def _gib(self, path: Path) -> float | None:
         value = self._number(path)
@@ -340,16 +362,16 @@ class Backend:
             return f"{driver} / {label or fallback}", "other"
         return (f"{title} ({detail})" if detail else title), kind
 
-    def _apu_core_temperatures(self, device: Path, core_count: int) -> list[dict]:
+    def _apu_metrics(self, device: Path, core_count: int) -> ApuMetrics:
         if self._driver_name(device) != "amdgpu":
-            return []
+            return ApuMetrics()
         try:
             path = self._safe(device / "gpu_metrics", sysfs=True)
             with path.open("rb") as stream:
                 data = stream.read(METRICS_SIZE + 1)
         except (OSError, ValueError, RuntimeError):
-            return []
-        return decode_core_temperatures(data, core_count)
+            return ApuMetrics()
+        return decode_apu_metrics(data, core_count)
 
     def metrics(self) -> dict:
         cpu_percent = None
@@ -386,7 +408,7 @@ class Backend:
             elif key == "cpu MHz":
                 try:
                     frequency = float(value)
-                    if math.isfinite(frequency) and frequency >= 0:
+                    if 0 < frequency < 0xffff:
                         frequencies.append(frequency)
                 except ValueError:
                     pass
@@ -453,19 +475,31 @@ class Backend:
 
         gpu_percent = None
         gpu_card = None
-        cores = []
+        sclk = mclk = None
+        apu = ApuMetrics()
         for card in self._glob(self._path("/sys/class/drm"), "card[0-9]*"):
             if not re.fullmatch(r"card[0-9]+", card.name):
                 continue
             # The APU may not be the first GPU or expose a busy counter.
-            if not cores and 0 < core_count <= 8:
-                cores = self._apu_core_temperatures(card / "device", core_count)
-            if gpu_card is None:
-                value = self._number(card / "device/gpu_busy_percent")
-                if value is not None and 0 <= value <= 100:
-                    gpu_percent = value
+            device = card / "device"
+            sample = self._apu_metrics(device, core_count)
+            if not apu.core_mhz and sample.core_mhz:
+                apu = sample
+            if gpu_percent is None:
+                value = self._number(device / "gpu_busy_percent")
+                busy = value is not None and 0 <= value <= 100
+                if busy or gpu_card is None:
+                    clocks = self._gpu_clocks(device, sample.gfx_mhz)
+                    if not busy and clocks == (None, None):
+                        continue
                     gpu_card = card
-        temperatures.extend(cores)
+                    gpu_percent = value if busy else None
+                    sclk, mclk = clocks
+            if gpu_percent is not None and apu.core_mhz:
+                break
+        temperatures.extend(apu.temperatures)
+        # Prefer the same physical core readings as the per-core chart.
+        frequencies = [mhz for mhz in apu.core_mhz if mhz is not None] or frequencies or self._policy_clocks()
         gpu_temp = next((sensor["celsius"] for sensor in temperatures
                          if sensor["kind"] == "gpu"), None)
         if gpu_card is not None:
@@ -475,13 +509,12 @@ class Backend:
             vram_used = self._gib(device / "mem_info_vram_used")
             gtt_total = self._gib(device / "mem_info_gtt_total")
             gtt_used = self._gib(device / "mem_info_gtt_used")
-            sclk = self._dpm_clock(device / "pp_dpm_sclk")
-            mclk = self._dpm_clock(device / "pp_dpm_mclk")
         else:
-            gpu_driver = vram_total = vram_used = gtt_total = gtt_used = sclk = mclk = None
+            gpu_driver = vram_total = vram_used = gtt_total = gtt_used = None
         return {
             "cpu_percent": cpu_percent,
             "cpu_mhz": round(sum(frequencies) / len(frequencies), 1) if frequencies else None,
+            "cpu_core_mhz": apu.core_mhz,
             "cpu_model": cpu_model,
             "cpu_governor": governor,
             "cpu_scaling_driver": scaling_driver,
@@ -651,6 +684,10 @@ class Backend:
         model = metrics.get("cpu_model")
         if model:
             entries.append((tr("型号", "Model"), str(model), str(model)))
+        if metrics.get("cpu_mhz") is not None:
+            text = f"{metrics['cpu_mhz']:.0f} MHz"
+            entries.append((tr("平均频率", "Average clock"), text,
+                            tr(f"平均频率 {text}", f"Average clock {text}")))
         governor = metrics.get("cpu_governor")
         if governor:
             entries.append((tr("调频策略", "Governor"), governor,

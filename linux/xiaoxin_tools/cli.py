@@ -10,6 +10,7 @@ import sys
 
 from . import APP_NAME, __version__
 from .backend import Backend
+from .clocks import core_clocks, device_clocks
 from .core_temperatures import core_detail, core_summary
 from .i18n import tr
 
@@ -112,7 +113,11 @@ def main(argv=None):
                 identity = snapshot["identity"]
                 print(f"{APP_NAME} {__version__} · {identity.get('os', '')}")
                 print(f"{identity.get('manufacturer', '')} {identity.get('model', '')} / {identity.get('bios', '')}")
-                sensors = snapshot.get("metrics", {}).get("temperatures", [])
+                metrics = snapshot.get("metrics", {})
+                clocks = device_clocks(metrics)
+                if clocks:
+                    print(" · ".join(f"{item['name']} {item['mhz']:.0f} MHz" for item in clocks))
+                sensors = metrics.get("temperatures", [])
                 cores = [sensor for sensor in sensors if sensor.get("kind") == "cpu_core"]
                 if cores:
                     for sensor in sensors:
@@ -121,6 +126,11 @@ def main(argv=None):
                     print(core_summary(cores))
                     for core in cores:
                         print(core_detail(core))
+                # A bad temperature must not hide a valid core clock.
+                shown = {core["name"] for core in cores if core.get("clock_mhz") is not None}
+                for clock in core_clocks(metrics):
+                    if clock["name"] not in shown:
+                        print(f"{clock['name']} · {clock['mhz']:.0f} MHz")
                 for name, control in snapshot["controls"].items():
                     print(f"{name}: {control['value'] if control['available'] else control['reason']}")
                 for item in snapshot["health"]:
